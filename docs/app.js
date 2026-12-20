@@ -119,7 +119,7 @@ function filterSort(list, q, desc) {
   const words = String(q || '').toLowerCase().split(/\s+/).filter(Boolean);
   const out = list.filter((t) => {
     if (!words.length) return true;
-    const hay = [t.titolo, t.artista, t.generi, t.disco, t.posizione].join(' ').toLowerCase();
+    const hay = [t.titolo, t.artista, t.generi, t.disco, t.posizione, t.in, t.out].join(' ').toLowerCase();
     return words.every((w) => hay.includes(w));
   });
   const val = (t) => (fmtBpm(t.bpm) === '' ? null : Number(t.bpm));
@@ -145,6 +145,7 @@ function tuneRow(t, extra = '') {
       <div class="title">${esc(t.titolo)}</div>
       <div class="artist">${esc(t.artista)}</div>
       <div class="meta">${chips(t.generi)}<span>${esc(t.posizione)} · ${esc(t.disco)}</span></div>
+      ${t.in || t.out ? `<div class="inout">${t.in ? `<span><b>IN</b> ${esc(t.in)}</span>` : ''}${t.out ? `<span><b>OUT</b> ${esc(t.out)}</span>` : ''}</div>` : ''}
     </div>${extra}</li>`;
 }
 
@@ -185,6 +186,14 @@ function mountList(root, key, getList, { extra, onRow, onExtra, emptyMsg } = {})
   });
   draw();
   return draw;
+}
+
+/** Campi IN / OUT: come entra e come esce il pezzo (testo libero). */
+function inOutFields(t) {
+  return `<div class="inout-f">
+    <div><label class="f">IN</label><input type="text" data-k="in" value="${esc(t.in)}" placeholder="es. 16 battute"></div>
+    <div><label class="f">OUT</label><input type="text" data-k="out" value="${esc(t.out)}" placeholder="es. break, sfuma"></div>
+  </div>`;
 }
 
 // ------------------------------------------------------------ tap tempo
@@ -345,7 +354,7 @@ async function goReview() {
   if (!picked.length) return toast('Seleziona almeno un pezzo', true);
   f.review = picked.map((t) => ({
     posizione: t.posizione, titolo: t.titolo, artista: t.artista,
-    generi: (rel.stili || []).join(', '), bpm: '', fonte: '',
+    generi: (rel.stili || []).join(', '), bpm: '', in: '', out: '', fonte: '',
   }));
   busy('Cerco i BPM…');
   try {
@@ -473,6 +482,7 @@ function renderScan() {
           <div class="bpm-in"><input type="text" inputmode="decimal" data-k="bpm" value="${esc(fmtBpm(t.bpm))}" placeholder="non trovato">
             <button class="btn" data-tap>Tap tempo</button></div>
           <div class="src">${t.fonte ? 'BPM da ' + esc(t.fonte) + ': verificalo sul tuo disco' : 'BPM non trovato online: usa il tap tempo'}</div>
+          ${inOutFields(t)}
         </div>`).join('')}</div>
       <button class="btn primary big" id="save" style="margin-top:16px">Salva in All Tunes (${f.review.length})</button>`;
     const sync = () => $$('.review .card').forEach((card) => {
@@ -517,6 +527,7 @@ function openTuneEditor(id) {
     <label class="f">BPM</label>
     <div class="bpm-in"><input type="text" inputmode="decimal" data-k="bpm" value="${esc(fmtBpm(t.bpm))}">
       <button class="btn" data-a="tap">Tap tempo</button></div>
+    ${inOutFields(t)}
     ${manual.length ? `<label class="f">Crate manuali</label>
       <div class="chips">${manual.map((c) => `<label class="chip"><input type="checkbox" value="${esc(c.crate_id)}" ${mine.has(c.crate_id) ? 'checked' : ''}> ${esc(c.nome)}</label>`).join('')}</div>` : ''}
     <div class="actions"><button class="btn small" data-a="disc">Apri disco</button></div>

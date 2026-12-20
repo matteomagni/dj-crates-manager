@@ -62,6 +62,19 @@ Ogni modifica pubblicata in `docs/` sul branch master aggiorna l'app.
   - *manuale*: aggiungi i pezzi uno a uno con "+ Pezzi".
 - Nel foglio ogni crate ha il suo tab, che si aggiorna da solo (è una formula: non scriverci dentro).
 
+### IN e OUT
+Due note libere accanto al BPM: come entra il pezzo (IN, es. "16 battute di cassa") e come esce
+(OUT, es. "break a 6:30, poi sfuma"). Compaiono sotto ogni pezzo nelle liste, la ricerca testuale
+le trova, e nel foglio sono le colonne `in` e `out` in fondo ad All Tunes.
+
+### Aggiornare lo script dopo una nuova versione
+Quando `apps-script/Code.gs` cambia:
+1. incolla il nuovo codice nell'editor di Apps Script e salva;
+2. **Esegui il deployment → Gestisci deployment → matita → Versione: Nuova versione → Esegui il deployment**.
+
+L'URL resta lo stesso. Alla prima richiesta lo script aggiunge da solo al foglio le colonne nuove
+e aggiorna le formule dei tab crate; i dati esistenti non vengono toccati.
+
 ### Generi
 Più generi per pezzo, separati da virgola: `Disco, Funk`. Il confronto ignora maiuscole e spazi
 (`Italo Disco` = `italodisco`), ma è esatto: una crate "disco" **non** include "italo-disco".

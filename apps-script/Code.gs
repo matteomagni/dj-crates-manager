@@ -21,7 +21,8 @@ var SHEETS = {
   },
   tunes: {
     name: 'All Tunes',
-    headers: ['track_id', 'disc_id', 'posizione', 'titolo', 'artista', 'generi', 'bpm', 'disco', 'aggiunto'],
+    // nuove colonne sempre in fondo: il BPM deve restare in G (7ª colonna) per le formule delle crate
+    headers: ['track_id', 'disc_id', 'posizione', 'titolo', 'artista', 'generi', 'bpm', 'disco', 'aggiunto', 'in', 'out'],
   },
   crates: {
     name: 'Crates',
@@ -33,7 +34,7 @@ var SHEETS = {
   },
 };
 
-var EDITABLE = ['titolo', 'artista', 'generi'];
+var EDITABLE = ['titolo', 'artista', 'generi', 'in', 'out'];
 
 // ---------------------------------------------------------------- setup
 
@@ -146,6 +147,8 @@ function saveDisc_(req) {
       artista: String(t.artista || ''),
       generi: cleanGenres_(t.generi),
       bpm: num_(t.bpm),
+      in: String(t.in || ''),
+      out: String(t.out || ''),
       disco: (d.artista || '') + ' – ' + (d.titolo || ''),
       aggiunto: today_(),
     });
@@ -249,7 +252,7 @@ function buildCrateTab_(c) {
 
 /** Formula (sintassi inglese, come vuole setFormula) che filtra All Tunes e ordina per BPM. */
 function crateFormula_(c) {
-  var src = "'All Tunes'!A2:I";
+  var src = "'All Tunes'!A2:" + colLetter_(SHEETS.tunes.headers.length);
   var cond;
   if (c.tipo === 'dinamica') {
     var gs = normGenres_(c.regola).map(function (g) {
@@ -428,9 +431,33 @@ function table_(key) {
     if (key === 'tunes') sh.getRange('G:G').setNumberFormat('0.0');
     sh.getRange(1, 1, 1, def.headers.length).setValues([def.headers]).setFontWeight('bold');
     sh.setFrozenRows(1);
+  } else if (!CHECKED_[key]) {
+    migrate_(key, sh);
   }
+  CHECKED_[key] = true;
   return sh;
 }
+
+var CHECKED_ = {};
+
+/** Fogli creati con una versione precedente: aggiunge in fondo le colonne mancanti. */
+function migrate_(key, sh) {
+  var def = SHEETS[key];
+  var width = Math.max(sh.getLastColumn(), 1);
+  var head = sh.getRange(1, 1, 1, width).getValues()[0].map(String);
+  var missing = def.headers.filter(function (h) { return head.indexOf(h) < 0; });
+  if (!missing.length) return;
+  var first = def.headers.indexOf(missing[0]) + 1;
+  if (first !== head.filter(String).length + 1) {
+    throw new Error('Intestazioni del tab "' + def.name + '" modificate a mano: ripristinale');
+  }
+  sh.getRange(1, first, sh.getMaxRows(), missing.length).setNumberFormat('@');
+  sh.getRange(1, first, 1, missing.length).setValues([missing]).setFontWeight('bold');
+  CHECKED_[key] = true;
+  if (key === 'tunes') rebuildCrateTabs(); // le formule devono includere le nuove colonne
+}
+
+function colLetter_(n) { return String.fromCharCode(64 + n); }
 
 function rows_(key) {
   var values = table_(key).getDataRange().getValues();

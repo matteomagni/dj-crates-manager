@@ -102,6 +102,9 @@ label.f { display: block; font-size: 13px; color: var(--muted); margin: 10px 0 4
 .review .pos { color: var(--accent); font-weight: 700; }
 .bpm-in { display: grid; grid-template-columns: 1fr auto; gap: 8px; }
 .src { font-size: 12px; color: var(--muted); margin-top: 4px; }
+.inout-f { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.tune .inout { font-size: 12px; color: var(--text); margin-top: 3px; display: flex; flex-wrap: wrap; gap: 2px 12px; }
+.tune .inout b { color: var(--accent); font-weight: 700; margin-right: 3px; }
 
 /* lista pezzi */
 .toolbar { display: grid; grid-template-columns: 1fr auto; gap: 8px; margin-bottom: 10px; position: sticky; top: 53px; background: var(--bg); padding: 6px 0; z-index: 2; }

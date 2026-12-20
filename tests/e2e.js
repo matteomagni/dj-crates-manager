@@ -31,17 +31,15 @@ class Sheet {
   clear() { this.data = []; }
   setFrozenRows() {}
   getLastRow() { return this.data.length; }
+  getLastColumn() { return Math.max(...this.data.map((x) => x.length), 0); }
 }
-const book = { sheets: [new Sheet('Foglio1')] };
-const SS = {
+const makeSS = (book) => ({
   getId: () => 'sheet123',
   getSheetByName: (n) => book.sheets.find((s) => s.name === n) || null,
   insertSheet: (n) => { const s = new Sheet(n); book.sheets.push(s); return s; },
   getSheets: () => book.sheets,
   deleteSheet: (s) => { book.sheets = book.sheets.filter((x) => x !== s); },
-};
-const props = { DISCOGS_TOKEN: 'tok' };
-let uuid = 0;
+});
 const fetchLog = [];
 const discogsRelease = {
   id: 4242, title: 'Love Train (Remixes)', year: 1979,
@@ -85,17 +83,54 @@ const UrlFetchApp = {
     throw new Error('host non previsto ' + url);
   },
 };
-const ctx = {
-  SpreadsheetApp: { getActiveSpreadsheet: () => SS, openById: () => SS },
-  PropertiesService: { getScriptProperties: () => ({ getProperty: (k) => props[k] || null, setProperty: (k, v) => { props[k] = v; } }) },
-  Utilities: { getUuid: () => require('crypto').randomUUID() },
-  LockService: { getScriptLock: () => ({ waitLock() {}, releaseLock() {} }) },
-  ContentService: { MimeType: { JSON: 'json' }, createTextOutput: (t) => ({ text: t, setMimeType() { return this; } }) },
-  Logger: { log: (m) => console.log('  [gs]', m) },
-  UrlFetchApp,
-};
-vm.createContext(ctx);
-vm.runInContext(fs.readFileSync(path.join(ROOT, 'apps-script', 'Code.gs'), 'utf8'), ctx);
+/** Carica il vero Code.gs sopra un foglio simulato. */
+function makeBackend(book, props) {
+  const SS = makeSS(book);
+  const ctx = {
+    SpreadsheetApp: { getActiveSpreadsheet: () => SS, openById: () => SS },
+    PropertiesService: { getScriptProperties: () => ({ getProperty: (k) => props[k] || null, setProperty: (k, v) => { props[k] = v; } }) },
+    Utilities: { getUuid: () => require('crypto').randomUUID() },
+    LockService: { getScriptLock: () => ({ waitLock() {}, releaseLock() {} }) },
+    ContentService: { MimeType: { JSON: 'json' }, createTextOutput: (t) => ({ text: t, setMimeType() { return this; } }) },
+    Logger: { log: (m) => console.log('  [gs]', m) },
+    UrlFetchApp,
+  };
+  vm.createContext(ctx);
+  vm.runInContext(fs.readFileSync(path.join(ROOT, 'apps-script', 'Code.gs'), 'utf8'), ctx);
+  return { ctx, SS };
+}
+const call = (ctx, key, action, payload = {}) =>
+  JSON.parse(ctx.doPost({ postData: { contents: JSON.stringify({ key, action, ...payload }) } }).text);
+
+const fails = [];
+const check = (c, msg) => { console.log((c ? '  ✓ ' : '  ✗ ') + msg); if (!c) fails.push(msg); };
+
+// ---------- aggiornamento di un foglio creato con la versione precedente (senza IN/OUT)
+console.log('Foglio di una versione precedente');
+{
+  const OLD = ['track_id', 'disc_id', 'posizione', 'titolo', 'artista', 'generi', 'bpm', 'disco', 'aggiunto'];
+  const mk = (name, rows) => { const s = new Sheet(name); s.data = rows.map((r) => [...r]); return s; };
+  const oldBook = { sheets: [
+    mk('Dischi', [['disc_id', 'discogs_id', 'barcode', 'artista', 'titolo', 'etichetta', 'catno', 'anno', 'copertina', 'stili', 'tracklist_json', 'aggiunto']]),
+    mk('All Tunes', [OLD, ['t1', 'dg1', 'A1', 'Vecchio pezzo', 'Artista', 'Disco', 120, 'X – Y', '2026-12-01']]),
+    mk('Crates', [['crate_id', 'nome', 'tipo', 'regola', 'tab'], ['c1', 'Old', 'dinamica', 'Disco', 'Crate · Old']]),
+    mk('Crate manuali', [['crate_id', 'track_id']]),
+    mk('Crate · Old', [OLD, ["=IFERROR(SORT(FILTER('All Tunes'!A2:I,TRUE),7,TRUE),\"Nessun pezzo\")"]]),
+  ] };
+  const { ctx: c2, SS: ss2 } = makeBackend(oldBook, { SHEET_ID: 'x', APP_KEY: 'k' });
+  const r = call(c2, 'k', 'all');
+  const tun = ss2.getSheetByName('All Tunes').data;
+  check(r.ok && JSON.stringify(tun[0].slice(9)) === '["in","out"]', 'colonne IN e OUT aggiunte in fondo ad All Tunes');
+  check(tun[1][3] === 'Vecchio pezzo' && tun[1][6] === 120, 'i pezzi esistenti restano intatti');
+  const f = ss2.getSheetByName('Crate · Old').formulas.slice(-1)[0] || '';
+  check(f.includes("'All Tunes'!A2:K") && ss2.getSheetByName('Crate · Old').data[0].length === 11, 'formule dei tab crate aggiornate alle nuove colonne');
+  const u = call(c2, 'k', 'updateTune', { tune: { track_id: 't1', titolo: 'Vecchio pezzo', artista: 'Artista', generi: 'Disco', bpm: '120', in: 'cassa sola', out: 'loop' } });
+  check(u.ok && tun[1][9] === 'cassa sola' && tun[1][10] === 'loop', 'IN/OUT salvati anche su un foglio aggiornato');
+}
+
+const book = { sheets: [new Sheet('Foglio1')] };
+const props = { DISCOGS_TOKEN: 'tok' };
+const { ctx, SS } = makeBackend(book, props);
 ctx.setup();
 const KEY = props.APP_KEY;
 
@@ -108,9 +143,6 @@ const server = http.createServer((req, res) => {
   res.writeHead(200, { 'Content-Type': types[path.extname(f)] || 'application/octet-stream' });
   fs.createReadStream(f).pipe(res);
 }).listen(8765);
-
-const fails = [];
-const check = (c, msg) => { console.log((c ? '  ✓ ' : '  ✗ ') + msg); if (!c) fails.push(msg); };
 
 (async () => {
   const browser = await chromium.launch();
@@ -170,6 +202,8 @@ const check = (c, msg) => { console.log((c ? '  ✓ ' : '  ✗ ') + msg); if (!c
   await page.click('[data-k=use]');
   await page.fill('.card[data-i="1"] [data-k=generi]', 'Disco, Dub');
   await page.fill('.card[data-i="1"] [data-k=titolo]', 'Night Fever (Dub)');
+  await page.fill('.card[data-i="0"] [data-k=in]', '16 battute di cassa');
+  await page.fill('.card[data-i="0"] [data-k=out]', 'break a 6:30');
   await shot('4-revisione');
   await page.click('#save');
   await page.waitForFunction(() => location.hash === '#tunes');
@@ -178,6 +212,10 @@ const check = (c, msg) => { console.log((c ? '  ✓ ' : '  ✗ ') + msg); if (!c
   check(sheetTunes.length === 3, `foglio All Tunes: intestazione + 2 righe (${sheetTunes.length})`);
   check(sheetTunes[2][3] === 'Night Fever (Dub)' && Math.abs(sheetTunes[2][6] - 120) < 3 && typeof sheetTunes[2][6] === 'number', 'titolo modificato e BPM numerico salvati');
   check(SS.getSheetByName('Dischi').data[1][2] === '5099749442726', 'codice a barre salvato come testo');
+  check(sheetTunes[1][9] === '16 battute di cassa' && sheetTunes[1][10] === 'break a 6:30' && sheetTunes[2][9] === '', 'IN e OUT salvati nel foglio (colonne J e K)');
+  const io = await page.locator('.tune', { hasText: 'Love Train' }).locator('.inout').textContent();
+  check(io.includes('IN 16 battute di cassa') && io.includes('OUT break a 6:30'), 'IN/OUT mostrati nella lista');
+  check(await page.locator('.tune', { hasText: 'Night Fever' }).locator('.inout').count() === 0, 'nessuna riga IN/OUT se vuoti');
 
   console.log('Aggiungi da n° di catalogo (due stampe)');
   await page.click('[data-tab=scan]');
@@ -209,7 +247,16 @@ const check = (c, msg) => { console.log((c ? '  ✓ ' : '  ✗ ') + msg); if (!c
   await page.click('.toolbar .sort');
   await page.fill('.toolbar input', 'funk');
   check(await page.locator('.tune').count() === 2, 'ricerca testuale "funk" (A1 Disco,Funk + B1a Funk)');
+  await page.fill('.toolbar input', 'battute');
+  check(await page.locator('.tune').count() === 1, 'la ricerca trova anche il testo di IN/OUT');
   await page.fill('.toolbar input', '');
+  await page.locator('.tune', { hasText: 'Funky Part' }).click();
+  await page.fill('.modal [data-k=out]', 'acappella sul finale');
+  await shot('5b-modifica');
+  await page.click('.modal [data-a=save]');
+  await page.waitForFunction(() => !document.querySelector('.modal'));
+  const fp = SS.getSheetByName('All Tunes').data.find((r) => r[3] === 'Funky Part');
+  check(fp[10] === 'acappella sul finale' && fp[9] === '', 'OUT modificato dalla scheda del pezzo');
 
   console.log('Crate dinamica');
   await page.click('[data-tab=crates]');
@@ -222,7 +269,7 @@ const check = (c, msg) => { console.log((c ? '  ✓ ' : '  ✗ ') + msg); if (!c
   const dyn = await page.$$eval('.tune .title', (e) => e.map((x) => x.textContent));
   check(dyn.length === 2 && dyn[0] === 'Night Fever (Dub)', `crate "Disco": ${dyn} (non include "Italo Disco": match esatto sul tag)`);
   const tab = SS.getSheetByName('Crate · Sabato Disco');
-  check(!!tab && tab.formulas[0].includes('REGEXMATCH') && tab.formulas[0].includes(',(disco),') && tab.formulas[0].includes(',7,TRUE'), 'tab della crate creato con formula ordinata per BPM');
+  check(!!tab && tab.formulas[0].includes('REGEXMATCH') && tab.formulas[0].includes(',(disco),') && tab.formulas[0].includes(',7,TRUE') && tab.formulas[0].includes("'All Tunes'!A2:K"), 'tab della crate creato con formula ordinata per BPM');
   console.log('    formula:', tab && tab.formulas[0]);
   await shot('6-crate-dinamica');
   // modifico un genere: la crate dinamica si aggiorna
