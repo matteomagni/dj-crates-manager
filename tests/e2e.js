@@ -1,4 +1,4 @@
-// Test end-to-end: Code.gs reale con servizi Google, Discogs e Deezer simulati + web app in Chromium (Pixel 7).
+// Test end-to-end: Code.gs reale con servizi Google, Discogs, Deezer, Spotify e YouTube simulati + web app in Chromium (Pixel 7).
 // Uso: npm install playwright && npx playwright install chromium && node tests/e2e.js
 const fs = require('fs');
 const path = require('path');
@@ -88,8 +88,33 @@ const UrlFetchApp = {
     throw new Error('host non previsto ' + url);
   },
 };
+// YouTube Data API (servizio avanzato di Apps Script) simulata
+const ytLog = [];
+const ytVideos = {
+  v1lovetrain: { t: 'Sunshine Band - Love Train (Official Video)', ch: 'SunshineBandVEVO', d: 'PT3M45S' },
+  v2lovetrain: { t: 'Love Train (Extended Mix)', ch: 'Sunshine Band - Topic', d: 'PT7M11S' },
+  v3lovetrain: { t: 'Love Train - Sunshine Band | Karaoke Version', ch: 'KaraokeWorld', d: 'PT3M40S' },
+  v4nightfeve: { t: 'Night Fever (Dub)', ch: 'DJ Ospite - Topic', d: 'PT6M02S' },
+  v5nightfeve: { t: 'DJ Ospite - Night Fever (Radio Edit)', ch: 'DJ Ospite', d: 'PT3M20S' },
+  v6slowjamxx: { t: 'Disco Classics 1979 Full Album Mix', ch: 'Mixes', d: 'PT58M00S' },
+};
+const YouTube = {
+  Search: { list(part, o) {
+    ytLog.push('search:' + o.q);
+    const q = o.q.toLowerCase();
+    const ids = q.includes('love train') ? ['v1lovetrain', 'v2lovetrain', 'v3lovetrain'] : q.includes('night fever') ? ['v5nightfeve', 'v4nightfeve'] : ['v6slowjamxx'];
+    return { items: ids.map((id) => ({ id: { videoId: id } })) };
+  } },
+  Videos: { list(part, o) {
+    ytLog.push('videos:' + o.id);
+    return { items: o.id.split(',').filter((id) => ytVideos[id]).map((id) => ({ id, snippet: { title: ytVideos[id].t, channelTitle: ytVideos[id].ch, publishedAt: '2015-01-01T00:00:00Z' }, contentDetails: { duration: ytVideos[id].d } })) };
+  } },
+  Playlists: { insert(r) { ytLog.push('playlist:' + r.snippet.title + ':' + r.status.privacyStatus); return { id: 'PLtest' }; } },
+  PlaylistItems: { insert(r) { ytLog.push('item:' + r.snippet.resourceId.videoId); return {}; } },
+  Channels: { list() { return { items: [{ id: 'me' }] }; } },
+};
 /** Carica il vero Code.gs sopra un foglio simulato. */
-function makeBackend(book, props) {
+function makeBackend(book, props, withYouTube = true) {
   const SS = makeSS(book);
   const ctx = {
     SpreadsheetApp: { getActiveSpreadsheet: () => SS, openById: () => SS },
@@ -99,6 +124,7 @@ function makeBackend(book, props) {
     ContentService: { MimeType: { JSON: 'json' }, createTextOutput: (t) => ({ text: t, setMimeType() { return this; } }) },
     Logger: { log: (m) => console.log('  [gs]', m) },
     UrlFetchApp,
+    ...(withYouTube ? { YouTube } : {}),
   };
   vm.createContext(ctx);
   vm.runInContext(fs.readFileSync(path.join(ROOT, 'apps-script', 'Code.gs'), 'utf8'), ctx);
@@ -125,11 +151,11 @@ console.log('Foglio di una versione precedente');
   const { ctx: c2, SS: ss2 } = makeBackend(oldBook, { SHEET_ID: 'x', APP_KEY: 'k' });
   const r = call(c2, 'k', 'all');
   const tun = ss2.getSheetByName('All Tunes').data;
-  check(r.ok && JSON.stringify(tun[0].slice(9)) === '["in","out"]', 'colonne IN e OUT aggiunte in fondo ad All Tunes');
+  check(r.ok && JSON.stringify(tun[0].slice(9)) === '["in","out","spotify","youtube"]', 'colonne IN, OUT, spotify, youtube aggiunte in fondo ad All Tunes');
   check(tun[1][3] === 'Vecchio pezzo' && tun[1][6] === 120, 'i pezzi esistenti restano intatti');
   check(tun[1][5] === 'disco' && ss2.getSheetByName('Crates').data[1][3] === 'disco', 'generi esistenti convertiti in minuscolo (pezzi e regole delle crate)');
   const f = ss2.getSheetByName('Crate · Old').formulas.slice(-1)[0] || '';
-  check(f.includes("'All Tunes'!A2:K") && ss2.getSheetByName('Crate · Old').data[0].length === 11, 'formule dei tab crate aggiornate alle nuove colonne');
+  check(f.includes("'All Tunes'!A2:M") && ss2.getSheetByName('Crate · Old').data[0].length === 13, 'formule dei tab crate aggiornate alle nuove colonne');
   const u = call(c2, 'k', 'updateTune', { tune: { track_id: 't1', titolo: 'Vecchio pezzo', artista: 'Artista', generi: 'Disco', bpm: '120', in: 'cassa sola', out: 'loop' } });
   check(u.ok && tun[1][9] === 'cassa sola' && tun[1][10] === 'loop', 'IN/OUT salvati anche su un foglio aggiornato');
 }
@@ -279,7 +305,7 @@ const server = http.createServer((req, res) => {
   const dyn = await page.$$eval('.tune .title', (e) => e.map((x) => x.textContent));
   check(dyn.length === 2 && dyn[0] === 'Night Fever (Dub)', `crate "Disco": ${dyn} (non include "Italo Disco": match esatto sul tag)`);
   const tab = SS.getSheetByName('Crate · Sabato Disco');
-  check(!!tab && tab.formulas[0].includes('REGEXMATCH') && tab.formulas[0].includes(',(disco),') && tab.formulas[0].includes(',7,TRUE') && tab.formulas[0].includes("'All Tunes'!A2:K"), 'tab della crate creato con formula ordinata per BPM');
+  check(!!tab && tab.formulas[0].includes('REGEXMATCH') && tab.formulas[0].includes(',(disco),') && tab.formulas[0].includes(',7,TRUE') && tab.formulas[0].includes("'All Tunes'!A2:M"), 'tab della crate creato con formula ordinata per BPM');
   console.log('    formula:', tab && tab.formulas[0]);
   await shot('6-crate-dinamica');
   // modifico un genere: la crate dinamica si aggiorna
@@ -394,6 +420,117 @@ const server = http.createServer((req, res) => {
   check(crateOf('Peak time').length === 3 && crateOf('Tutto').length === 3, 'più pezzi aggiunti in un colpo a una crate esistente e a una nuova');
   check(SS.getSheetByName('Crate manuali').data.length === 7, 'nessun doppione nelle crate manuali');
   check(!(await page.isVisible('#sel-add')), 'dopo il salvataggio la selezione multipla si chiude');
+
+  console.log('Playlist su Spotify');
+  const spLog = [];
+  let spItems = null;
+  await page.route('https://accounts.spotify.com/**', (route) => {
+    const u = new URL(route.request().url());
+    if (u.pathname === '/authorize') {
+      spLog.push('authorize:' + u.searchParams.get('client_id') + ':' + u.searchParams.get('code_challenge_method') + ':' + u.searchParams.get('redirect_uri'));
+      return route.fulfill({ status: 302, headers: { Location: `${u.searchParams.get('redirect_uri')}?code=CODE1&state=${u.searchParams.get('state')}` } });
+    }
+    const body = new URLSearchParams(route.request().postData());
+    spLog.push('token:' + body.get('grant_type') + ':' + (body.get('code_verifier') || '').length);
+    route.fulfill({ status: 200, contentType: 'application/json', headers: { 'Access-Control-Allow-Origin': '*' }, body: JSON.stringify({ access_token: 'AT', refresh_token: 'RT', expires_in: 3600 }) });
+  });
+  const spT = (id, name, ms, artist = 'Sunshine Band', year = '1979') => ({ id: id.padEnd(22, 'x'), uri: 'spotify:track:' + id.padEnd(22, 'x'), name, duration_ms: ms, artists: [{ name: artist }], album: { name: 'Album', release_date: year + '-01-01' }, external_urls: { spotify: 'https://open.spotify.com/track/' + id.padEnd(22, 'x') } });
+  await page.route('https://api.spotify.com/**', (route) => {
+    const req = route.request();
+    const u = new URL(req.url());
+    const ok = (o) => route.fulfill({ status: 200, contentType: 'application/json', headers: { 'Access-Control-Allow-Origin': '*' }, body: JSON.stringify(o) });
+    if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*', 'Access-Control-Allow-Methods': '*' } });
+    if (req.headers().authorization !== 'Bearer AT') return route.fulfill({ status: 401, headers: { 'Access-Control-Allow-Origin': '*' }, body: '{}' });
+    if (u.pathname === '/v1/search') {
+      const q = u.searchParams.get('q').toLowerCase();
+      spLog.push('search:' + q);
+      if (q.includes('love train')) return ok({ tracks: { items: [spT('radio', 'Love Train - Radio Edit', 210000), spT('live', 'Love Train - Live', 450000), spT('extended', 'Love Train - Extended Mix', 431000), spT('karaoke', 'Love Train (Karaoke Version)', 200000, 'Karaoke Stars')] } });
+      if (q.includes('night fever')) return ok({ tracks: { items: [spT('single', 'Night Fever', 215000, 'DJ Ospite'), spT('dub', 'Night Fever - Dub Version', 360000, 'DJ Ospite')] } });
+      return ok({ tracks: { items: [spT('other', 'Completely Different', 200000, 'Someone')] } });
+    }
+    if (u.pathname === '/v1/me/playlists' && req.method() === 'POST') { spLog.push('create:' + JSON.parse(req.postData()).name + ':' + JSON.parse(req.postData()).public); return ok({ id: 'PL1', external_urls: { spotify: 'https://open.spotify.com/playlist/PL1' } }); }
+    if (u.pathname === '/v1/playlists/PL1/items') { spItems = JSON.parse(req.postData()).uris; return ok({ snapshot_id: 's' }); }
+    route.fulfill({ status: 404, headers: { 'Access-Control-Allow-Origin': '*' }, body: '{}' });
+  });
+  await page.click('[data-tab=settings]');
+  await page.fill('#sid', 'spclient123');
+  await page.click('#save');
+  await page.waitForFunction(() => document.querySelector('#toast').textContent.includes('Collegato'));
+  await page.click('[data-tab=crates]');
+  await page.locator('.crates li', { hasText: 'Sabato Disco' }).click();
+  await page.waitForSelector('#pl');
+  const crateHash = await page.evaluate(() => location.hash);
+  await shot('12-crate-playlist');
+  await page.click('#pl');
+  await page.click('.modal [data-svc=spotify]');
+  await page.waitForSelector('.modal .pl-rows');
+  check(spLog[0] === 'authorize:spclient123:S256:http://localhost:8765/' && spLog[1] === 'token:authorization_code:64', 'accesso a Spotify con PKCE (nessun segreto nella web app)');
+  check(await page.evaluate(() => location.hash) === crateHash && !(await page.evaluate(() => location.search)), 'dopo l\'accesso torna sulla crate, senza il codice nell\'indirizzo');
+  const pick = async (t) => {
+    const li = page.locator('.modal .pl-rows li', { hasText: t });
+    return { sel: await li.locator('select').evaluate((s) => s.options[s.selectedIndex].text), warn: await li.evaluate((x) => x.classList.contains('warn')) };
+  };
+  const lt = await pick('Love Train');
+  const nf = await pick('Night Fever');
+  const sj = await pick('Slow Jam');
+  check(lt.sel.startsWith('Love Train - Extended Mix') && lt.sel.includes('★') && !lt.warn, `Love Train (Extended Mix, 7:12 sul disco) → ${lt.sel}`);
+  check(nf.sel.startsWith('Night Fever - Dub Version'), `Night Fever (Dub) → la versione dub, non il singolo: ${nf.sel}`);
+  check(sj.sel.includes('non mettere') && sj.warn, `Slow Jam senza risultati giusti: escluso e segnato in giallo (${sj.sel})`);
+  check((await page.textContent('#pl-go')) === 'Crea playlist su Spotify (2)', 'bottone con il numero di pezzi');
+  await shot('13-playlist-revisione');
+  await page.fill('#pl-name', 'Sabato 21/12');
+  await page.click('#pl-go');
+  await page.waitForSelector('#pl-open');
+  check(spLog.includes('create:Sabato 21/12:false'), 'playlist privata creata con il nome scelto');
+  check(JSON.stringify(spItems) === JSON.stringify(['spotify:track:' + 'dub'.padEnd(22, 'x'), 'spotify:track:' + 'extended'.padEnd(22, 'x')]), 'brani aggiunti nell\'ordine della crate (BPM crescente)');
+  check((await page.getAttribute('#pl-open', 'href')) === 'https://open.spotify.com/playlist/PL1', 'link alla playlist');
+  await shot('14-playlist-creata');
+  await page.waitForFunction(() => JSON.parse(localStorage.getItem('cd.data')).tunes.some((t) => t.spotify));
+  const tunesNow = SS.getSheetByName('All Tunes').data;
+  const spCol = tunesNow[0].indexOf('spotify');
+  check(tunesNow.find((r) => r[3].startsWith('Love Train'))[spCol] === 'https://open.spotify.com/track/' + 'extended'.padEnd(22, 'x'), 'versione scelta salvata nel foglio (colonna spotify)');
+  await page.click('.modal [data-a=cancel]');
+
+  console.log('Playlist su YouTube');
+  await page.click('#pl');
+  await page.click('.modal [data-svc=youtube]');
+  await page.waitForSelector('.modal .pl-rows');
+  const ylt = await pick('Love Train');
+  const ynf = await pick('Night Fever');
+  const ysj = await pick('Slow Jam');
+  check(ylt.sel.startsWith('Love Train (Extended Mix)'), `YouTube Love Train → ${ylt.sel}`);
+  check(ynf.sel.startsWith('Night Fever (Dub)'), `YouTube Night Fever → ${ynf.sel}`);
+  check(ysj.sel.includes('non mettere'), 'YouTube: un mix di un\'ora non passa per Slow Jam');
+  check(ytLog.filter((x) => x.startsWith('search:')).length === 3, 'una ricerca YouTube per pezzo');
+  // scelgo a mano un video per Slow Jam
+  await page.locator('.modal .pl-rows li', { hasText: 'Slow Jam' }).locator('select').selectOption('0');
+  check((await page.textContent('#pl-go')) === 'Crea playlist su YouTube (3)', 'scelta manuale di una versione');
+  await page.click('#pl-go');
+  await page.waitForSelector('#pl-open');
+  check(ytLog.includes('playlist:Sabato Disco:private') && JSON.stringify(ytLog.filter((x) => x.startsWith('item:'))) === '["item:v6slowjamxx","item:v4nightfeve","item:v2lovetrain"]', 'playlist YouTube privata con i video nell\'ordine della crate');
+  check((await page.getAttribute('#pl-open', 'href')) === 'https://www.youtube.com/playlist?list=PLtest', 'link alla playlist YouTube');
+  await page.waitForFunction(() => JSON.parse(localStorage.getItem('cd.data')).tunes.filter((t) => t.youtube).length === 3);
+  await page.click('.modal [data-a=cancel]');
+  await page.click('#pl');
+  await page.click('.modal [data-svc=youtube]');
+  await page.waitForSelector('.modal .pl-rows');
+  check(ytLog.filter((x) => x.startsWith('search:')).length === 3, 'la seconda volta niente ricerche: usa i video già scelti (le ricerche YouTube sono 100 al giorno)');
+  check((await pick('Slow Jam')).sel.startsWith('Disco Classics') && (await page.textContent('.modal .pl-rows')).includes('scelta salvata'), 'la scelta manuale viene riproposta');
+  await page.click('.modal [data-a=cancel]');
+  // cambiando titolo il link salvato si cancella
+  await page.click('[data-tab=tunes]');
+  await page.locator('.tune', { hasText: 'Slow Jam' }).click();
+  await page.fill('.modal [data-k=titolo]', 'Slow Jam (Long Version)');
+  await page.click('.modal [data-a=save]');
+  await page.waitForFunction(() => !document.querySelector('.modal'));
+  const ytCol = SS.getSheetByName('All Tunes').data[0].indexOf('youtube');
+  check(SS.getSheetByName('All Tunes').data.find((r) => r[3].startsWith('Slow Jam'))[ytCol] === '', 'titolo cambiato: link YouTube salvato cancellato');
+  {
+    const { ctx: c3 } = makeBackend({ sheets: [] }, { APP_KEY: 'k' }, false);
+    c3.setup();
+    const r = call(c3, 'k', 'ytSearch', { queries: ['x'] });
+    check(!r.ok && r.error.includes('YouTube Data API v3'), 'senza il servizio YouTube nello script: messaggio che spiega cosa fare');
+  }
 
   check(errors.length === 0, 'nessun errore JavaScript' + (errors.length ? ': ' + errors.join(' | ') : ''));
   check(!fetchLog.some((u) => u.includes('/track/999')), 'Deezer: un risultato di ricerca con titolo diverso non viene usato');
