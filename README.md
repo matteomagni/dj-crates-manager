@@ -1,1 +1,88 @@
-# dj-crates-manager
+# DJ Crates Manager
+
+Web app per catalogare i dischi e preparare le crate per le serate.
+I dati stanno in un foglio Google, la web app si installa sul telefono Android.
+
+```
+docs/           la web app (pubblicata con GitHub Pages)
+apps-script/    Code.gs, il "backend" da incollare nel foglio Google
+tests/e2e.js    test automatico con Google, Discogs e Deezer simulati
+```
+
+## 1. Token Discogs (2 minuti)
+
+1. Accedi a discogs.com → **Impostazioni → Sviluppatori**.
+2. Premi **Genera nuovo token** e copialo.
+
+## 2. Foglio Google + Apps Script (10 minuti)
+
+1. Crea un nuovo foglio Google vuoto (es. "DJ Crates Manager").
+2. Menu **Estensioni → Apps Script**.
+3. Cancella il contenuto di `Codice.gs` e incolla tutto `apps-script/Code.gs`. Salva.
+4. A sinistra, **Impostazioni progetto** (ingranaggio) → **Proprietà script** → **Aggiungi proprietà**:
+   - proprietà `DISCOGS_TOKEN`, valore: il token del punto 1.
+5. Torna nell'editor, scegli la funzione **`setup`** in alto e premi **Esegui**.
+   Google chiede le autorizzazioni: accetta (vedrai "app non verificata" perché lo script è tuo:
+   **Avanzate → Vai a … (non sicuro)**).
+6. Apri **Log di esecuzione**: copia il valore di **APP_KEY**.
+   Nel foglio ora ci sono i tab *Dischi, All Tunes, Crates, Crate manuali*.
+7. **Esegui il deployment → Nuovo deployment** → tipo **App web**:
+   - Esegui come: **Me**
+   - Chi ha accesso: **Chiunque**
+   - Premi **Esegui il deployment** e copia l'**URL** (finisce con `/exec`).
+
+"Chiunque" serve perché la web app possa chiamare lo script; senza la APP_KEY lo script rifiuta ogni richiesta.
+
+> Se modifichi `Code.gs` in futuro: **Esegui il deployment → Gestisci deployment → modifica (matita) → Versione: Nuova versione**. L'URL resta lo stesso.
+
+## 3. Pubblicare la web app (2 minuti)
+
+La fotocamera funziona solo su un sito **https**. Con GitHub Pages:
+
+1. Nel repository: **Settings → Pages**.
+2. In *Build and deployment*: Source **Deploy from a branch**, branch **master**, cartella **/docs** → **Save**.
+3. Dopo un minuto l'app è su **https://matteomagni.github.io/dj-crates-manager/**.
+
+Ogni modifica pubblicata in `docs/` sul branch master aggiorna l'app.
+
+## 4. Sul telefono
+
+1. Apri https://matteomagni.github.io/dj-crates-manager/ con **Chrome** su Android.
+2. **Impostazioni** dell'app: incolla URL dello script e APP_KEY → **Salva e collega**.
+3. Menu di Chrome (⋮) → **Aggiungi a schermata Home / Installa app**.
+
+## Come si usa
+
+- **Aggiungi**: scansiona il codice a barre (o cerca per n° di catalogo / testo) → scegli la stampa →
+  spunta solo i pezzi che suonerai → correggi titolo, artista, generi, BPM (tap tempo) → salva.
+- **All Tunes**: tutti i pezzi, ricerca testuale, ordinati per BPM crescente (tocca "BPM ↑" per invertire).
+  Tocca un pezzo per modificarlo, eliminarlo, metterlo in crate manuali o riaprire il suo disco.
+- **Crates**:
+  - *dinamica*: tutti i pezzi con almeno uno dei generi indicati, anche quelli aggiunti in futuro;
+  - *manuale*: aggiungi i pezzi uno a uno con "+ Pezzi".
+- Nel foglio ogni crate ha il suo tab, che si aggiorna da solo (è una formula: non scriverci dentro).
+
+### Generi
+Più generi per pezzo, separati da virgola: `Disco, Funk`. Il confronto ignora maiuscole e spazi
+(`Italo Disco` = `italodisco`), ma è esatto: una crate "disco" **non** include "italo-disco".
+Per includerli entrambi, crea la crate con `disco, italo-disco`.
+
+### BPM
+L'app prova a prenderli da Deezer (prima per codice a barre, poi per artista + titolo, accettando solo
+titoli che corrispondono). Spesso non ci sono, soprattutto per i vinili: il tap tempo è il metodo affidabile.
+Batti almeno 8 colpi; ÷2 e ×2 correggono se hai battuto a metà o al doppio.
+
+### Offline
+Le crate e All Tunes si consultano anche senza rete (copia salvata sul telefono).
+Aggiungere o modificare richiede la connessione.
+
+### Test
+```bash
+npm install playwright && npx playwright install chromium
+node tests/e2e.js
+```
+
+### Attenzione modificando il foglio a mano
+Puoi correggere titoli, artisti, generi e BPM direttamente nel foglio. Non modificare le colonne
+`track_id`, `disc_id`, `crate_id`: collegano pezzi, dischi e crate. Se rompi la formula di un tab crate,
+esegui `rebuildCrateTabs` dall'editor di Apps Script.

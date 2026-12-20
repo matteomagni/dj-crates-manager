@@ -1,0 +1,17 @@
+{
+  "name": "DJ Crates Manager",
+  "short_name": "DJ Crates",
+  "description": "Cataloga i tuoi dischi e prepara le crate per le serate",
+  "start_url": "./#scan",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#111214",
+  "theme_color": "#111214",
+  "lang": "it",
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

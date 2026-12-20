@@ -1,0 +1,301 @@
+// Test end-to-end: Code.gs reale con servizi Google, Discogs e Deezer simulati + web app in Chromium (Pixel 7).
+// Uso: npm install playwright && npx playwright install chromium && node tests/e2e.js
+const fs = require('fs');
+const path = require('path');
+const http = require('http');
+const vm = require('vm');
+const { chromium, devices } = require('playwright');
+
+const ROOT = path.join(__dirname, '..');
+const WEB = path.join(ROOT, 'docs');
+const OUT = path.join(require('os').tmpdir(), 'dj-crates-screens');
+fs.mkdirSync(OUT, { recursive: true });
+
+// ---------- servizi Google simulati
+class Range {
+  constructor(sh, r, c, nr, nc) { Object.assign(this, { sh, r, c, nr, nc }); }
+  setValues(v) { v.forEach((row, i) => row.forEach((x, j) => this.sh.set(this.r + i, this.c + j, x))); return this; }
+  setFormula(f) { this.sh.formulas.push(f); this.sh.set(this.r, this.c, f); return this; }
+  setNumberFormat() { return this; } setFontWeight() { return this; }
+  getValues() { return this.sh.data.map((r) => this.sh.pad(r)); }
+}
+class Sheet {
+  constructor(name) { this.name = name; this.data = []; this.formulas = []; }
+  pad(r) { const w = Math.max(...this.data.map((x) => x.length), 0); return [...r, ...Array(w - r.length).fill('')]; }
+  set(r, c, v) { while (this.data.length < r) this.data.push([]); const row = this.data[r - 1]; while (row.length < c) row.push(''); row[c - 1] = v; }
+  getMaxRows() { return 1000; }
+  getRange(a, b, c, d) { return typeof a === 'string' ? (a === 'A2' ? new Range(this, 2, 1, 1, 1) : new Range(this, 1, 1, 1, 1)) : new Range(this, a, b, c || 1, d || 1); }
+  getDataRange() { return new Range(this, 1, 1); }
+  appendRow(r) { this.data.push(r.map((x) => x)); }
+  deleteRow(n) { this.data.splice(n - 1, 1); }
+  clear() { this.data = []; }
+  setFrozenRows() {}
+  getLastRow() { return this.data.length; }
+}
+const book = { sheets: [new Sheet('Foglio1')] };
+const SS = {
+  getId: () => 'sheet123',
+  getSheetByName: (n) => book.sheets.find((s) => s.name === n) || null,
+  insertSheet: (n) => { const s = new Sheet(n); book.sheets.push(s); return s; },
+  getSheets: () => book.sheets,
+  deleteSheet: (s) => { book.sheets = book.sheets.filter((x) => x !== s); },
+};
+const props = { DISCOGS_TOKEN: 'tok' };
+let uuid = 0;
+const fetchLog = [];
+const discogsRelease = {
+  id: 4242, title: 'Love Train (Remixes)', year: 1979,
+  artists: [{ name: 'Sunshine Band (2)', join: '&' }, { name: 'The Groove' }],
+  labels: [{ name: 'Disco Records (3)', catno: 'DR 001' }],
+  styles: ['Disco', 'Funk'], genres: ['Electronic'],
+  images: [{ uri: '' }],
+  formats: [{ name: 'Vinyl', descriptions: ['12"', '33 ⅓ RPM'] }],
+  identifiers: [{ type: 'Barcode', value: '5 099749 442726' }],
+  tracklist: [
+    { type_: 'heading', title: 'Side A' },
+    { type_: 'track', position: 'A1', title: 'Love Train (Extended Mix)', duration: '7:12' },
+    { type_: 'track', position: 'A2', title: 'Night Fever Dub', duration: '6:01', artists: [{ name: 'DJ Ospite' }] },
+    { type_: 'index', title: 'Medley', sub_tracks: [{ type_: 'track', position: 'B1a', title: 'Funky Part', duration: '3:00' }] },
+    { type_: 'track', position: 'B2', title: 'Slow Jam', duration: '5:00' },
+  ],
+};
+const reply = (o, code = 200) => ({ getResponseCode: () => code, getContentText: () => JSON.stringify(o) });
+const UrlFetchApp = {
+  fetch(url, opt) {
+    fetchLog.push(url);
+    if (url.startsWith('https://api.discogs.com')) {
+      if (opt.headers.Authorization !== 'Discogs token=tok') return reply({}, 401);
+      if (url.includes('/database/search')) {
+        if (url.includes('barcode=5099749442726')) return reply({ results: [{ id: 4242, title: 'Sunshine Band - Love Train', year: '1979', country: 'Italy', format: ['Vinyl', '12"'], label: ['Disco Records'], catno: 'DR 001', thumb: '' }] });
+        if (url.includes('catno=')) return reply({ results: [
+          { id: 4242, title: 'Sunshine Band - Love Train', year: '1979', country: 'Italy', format: ['Vinyl'], label: ['Disco Records'], catno: 'DR 001' },
+          { id: 4243, title: 'Sunshine Band - Love Train', year: '1980', country: 'UK', format: ['Vinyl'], label: ['Disco UK'], catno: 'DR 001' }] });
+        return reply({ results: [] });
+      }
+      if (url.endsWith('/releases/4242') || url.endsWith('/releases/4243')) return reply(discogsRelease);
+      return reply({}, 404);
+    }
+    if (url.startsWith('https://api.deezer.com')) {
+      if (url.includes('/album/upc:5099749442726')) return reply({ id: 9, tracks: { data: [{ id: 101, title: 'Love Train' }, { id: 102, title: 'Night Fever Dub' }] } });
+      if (url.includes('/track/101')) return reply({ id: 101, bpm: 121.96 });
+      if (url.includes('/track/102')) return reply({ id: 102, bpm: 0 });
+      if (url.includes('/search')) return reply({ data: [{ id: 999, title: 'Totally Different Song' }] });
+      return reply({ error: { code: 800 } });
+    }
+    throw new Error('host non previsto ' + url);
+  },
+};
+const ctx = {
+  SpreadsheetApp: { getActiveSpreadsheet: () => SS, openById: () => SS },
+  PropertiesService: { getScriptProperties: () => ({ getProperty: (k) => props[k] || null, setProperty: (k, v) => { props[k] = v; } }) },
+  Utilities: { getUuid: () => require('crypto').randomUUID() },
+  LockService: { getScriptLock: () => ({ waitLock() {}, releaseLock() {} }) },
+  ContentService: { MimeType: { JSON: 'json' }, createTextOutput: (t) => ({ text: t, setMimeType() { return this; } }) },
+  Logger: { log: (m) => console.log('  [gs]', m) },
+  UrlFetchApp,
+};
+vm.createContext(ctx);
+vm.runInContext(fs.readFileSync(path.join(ROOT, 'apps-script', 'Code.gs'), 'utf8'), ctx);
+ctx.setup();
+const KEY = props.APP_KEY;
+
+// ---------- server statico per la web app
+const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.webmanifest': 'application/manifest+json' };
+const server = http.createServer((req, res) => {
+  let p = decodeURIComponent(req.url.split('?')[0]); if (p === '/') p = '/index.html';
+  const f = path.join(WEB, p);
+  if (!fs.existsSync(f)) { res.writeHead(404); return res.end(); }
+  res.writeHead(200, { 'Content-Type': types[path.extname(f)] || 'application/octet-stream' });
+  fs.createReadStream(f).pipe(res);
+}).listen(8765);
+
+const fails = [];
+const check = (c, msg) => { console.log((c ? '  ✓ ' : '  ✗ ') + msg); if (!c) fails.push(msg); };
+
+(async () => {
+  const browser = await chromium.launch();
+  const context = await browser.newContext({ ...devices['Pixel 7'], serviceWorkers: 'block' });
+  const page = await context.newPage();
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  page.on('dialog', (d) => d.accept());
+  await page.route('https://script.google.com/**', (route) => {
+    const out = ctx.doPost({ postData: { contents: route.request().postData() } });
+    route.fulfill({ status: 200, contentType: 'application/json', headers: { 'Access-Control-Allow-Origin': '*' }, body: out.text });
+  });
+  const shot = (n) => page.screenshot({ path: `${OUT}/${n}.png` });
+  const view = () => page.locator('#view');
+
+  await page.goto('http://localhost:8765/');
+  console.log('Impostazioni');
+  check(await page.locator('#title').textContent() === 'Impostazioni', 'senza configurazione apre le Impostazioni');
+  await page.fill('#k', 'sbagliata');
+  await page.fill('#u', 'https://script.google.com/macros/s/X/exec');
+  await page.click('#save');
+  await page.waitForSelector('.toast.err');
+  check((await page.textContent('#toast')).includes('Chiave non valida'), 'chiave sbagliata rifiutata');
+  await page.fill('#k', KEY);
+  await page.click('#save');
+  await page.waitForFunction(() => document.querySelector('#toast').textContent.includes('Collegato'));
+  check(true, 'collegamento riuscito');
+
+  console.log('Aggiungi disco per codice a barre');
+  await page.click('[data-tab=scan]');
+  await page.fill('#sv', '5099749442726');
+  await shot('1-cerca');
+  await page.click('#sf button');
+  await page.waitForSelector('.tracks');
+  const rows = await page.locator('.tracks li').count();
+  check(rows === 4, `tracklist appiattita (heading saltato, sub-track inclusa): ${rows} pezzi`);
+  const head = await page.textContent('.release-head');
+  check(head.includes('Sunshine Band & The Groove') && head.includes('Disco Records · DR 001') && !head.includes('(2)'), 'artisti uniti e suffissi "(n)" di Discogs rimossi');
+  check((await page.textContent('.tracks')).includes('DJ Ospite'), 'artista per traccia mostrato');
+  await page.locator('.tracks li').nth(0).click();
+  await page.locator('.tracks li').nth(1).click();
+  await shot('2-selezione');
+  check((await page.textContent('#next')) === 'Avanti (2)', 'selezione di 2 pezzi');
+  await page.click('#next');
+  await page.waitForSelector('.review');
+  const bpm0 = await page.inputValue('.card[data-i="0"] [data-k=bpm]');
+  const bpm1 = await page.inputValue('.card[data-i="1"] [data-k=bpm]');
+  check(bpm0 === '122', `BPM da Deezer per A1 (match "Love Train (Extended Mix)" ~ "Love Train"): ${bpm0}`);
+  check(bpm1 === '', 'A2: Deezer dà bpm 0 → campo vuoto');
+  check(await page.inputValue('.card[data-i="0"] [data-k=generi]') === 'Disco, Funk', 'generi proposti dagli stili Discogs');
+  // tap tempo su A2: 120 BPM = un tocco ogni 500 ms
+  await page.click('.card[data-i="1"] [data-tap]');
+  for (let i = 0; i < 9; i++) { await page.locator('#tb').dispatchEvent('pointerdown'); if (i < 8) await page.waitForTimeout(500); }
+  const tapped = Number(await page.textContent('#tv'));
+  check(Math.abs(tapped - 120) < 3, `tap tempo ~120: ${tapped}`);
+  await shot('3-tap');
+  await page.click('[data-k=use]');
+  await page.fill('.card[data-i="1"] [data-k=generi]', 'Disco, Dub');
+  await page.fill('.card[data-i="1"] [data-k=titolo]', 'Night Fever (Dub)');
+  await shot('4-revisione');
+  await page.click('#save');
+  await page.waitForFunction(() => location.hash === '#tunes');
+  await page.waitForSelector('.tune');
+  const sheetTunes = SS.getSheetByName('All Tunes').data;
+  check(sheetTunes.length === 3, `foglio All Tunes: intestazione + 2 righe (${sheetTunes.length})`);
+  check(sheetTunes[2][3] === 'Night Fever (Dub)' && Math.abs(sheetTunes[2][6] - 120) < 3 && typeof sheetTunes[2][6] === 'number', 'titolo modificato e BPM numerico salvati');
+  check(SS.getSheetByName('Dischi').data[1][2] === '5099749442726', 'codice a barre salvato come testo');
+
+  console.log('Aggiungi da n° di catalogo (due stampe)');
+  await page.click('[data-tab=scan]');
+  await page.click('[data-m=catno]');
+  await page.fill('#sv', 'DR 001');
+  await page.click('#sf button');
+  await page.waitForSelector('.results li');
+  check(await page.locator('.results li').count() === 2, 'più stampe: si sceglie dalla lista');
+  await page.locator('.results li').first().click();
+  await page.waitForSelector('.tracks');
+  check(await page.locator('.tracks li.has').count() === 2, 'pezzi già salvati segnati e non selezionabili');
+  await page.locator('.tracks li').nth(2).click();
+  await page.locator('.tracks li').nth(3).click();
+  await page.click('#next');
+  await page.waitForSelector('.review');
+  await page.fill('.card[data-i="0"] [data-k=bpm]', '104,5');
+  await page.fill('.card[data-i="0"] [data-k=generi]', 'Funk');
+  await page.fill('.card[data-i="1"] [data-k=bpm]', '92');
+  await page.fill('.card[data-i="1"] [data-k=generi]', 'Soul, Italo Disco');
+  await page.click('#save');
+  await page.waitForFunction(() => location.hash === '#tunes');
+  await page.waitForSelector('.tune');
+  const order = await page.$$eval('.tune .bpm', (e) => e.map((x) => x.textContent));
+  check(order.length === 4 && order[0] === '92' && order[1] === '104.5' && order[3] === '122' && Number(order[2]) > 115, `All Tunes in BPM crescente: ${order}`);
+  await shot('5-all-tunes');
+  await page.click('.toolbar .sort');
+  const desc = await page.$$eval('.tune .bpm', (e) => e.map((x) => x.textContent));
+  check(desc[0] === '122', 'ordinamento decrescente');
+  await page.click('.toolbar .sort');
+  await page.fill('.toolbar input', 'funk');
+  check(await page.locator('.tune').count() === 2, 'ricerca testuale "funk" (A1 Disco,Funk + B1a Funk)');
+  await page.fill('.toolbar input', '');
+
+  console.log('Crate dinamica');
+  await page.click('[data-tab=crates]');
+  await page.click('#new');
+  await page.fill('#cn', 'Sabato Disco');
+  await page.click('[data-g="Disco"]');
+  await page.click('[data-a=ok]');
+  await page.waitForFunction(() => location.hash.startsWith('#crate/'));
+  await page.waitForSelector('.tune');
+  const dyn = await page.$$eval('.tune .title', (e) => e.map((x) => x.textContent));
+  check(dyn.length === 2 && dyn[0] === 'Night Fever (Dub)', `crate "Disco": ${dyn} (non include "Italo Disco": match esatto sul tag)`);
+  const tab = SS.getSheetByName('Crate · Sabato Disco');
+  check(!!tab && tab.formulas[0].includes('REGEXMATCH') && tab.formulas[0].includes(',(disco),') && tab.formulas[0].includes(',7,TRUE'), 'tab della crate creato con formula ordinata per BPM');
+  console.log('    formula:', tab && tab.formulas[0]);
+  await shot('6-crate-dinamica');
+  // modifico un genere: la crate dinamica si aggiorna
+  await page.click('[data-tab=tunes]');
+  await page.locator('.tune', { hasText: 'Slow Jam' }).click();
+  await page.fill('.modal [data-k=generi]', 'Soul, Italo Disco, disco');
+  await page.click('.modal [data-a=save]');
+  await page.waitForFunction(() => !document.querySelector('.modal'));
+  await page.click('[data-tab=crates]');
+  check((await page.textContent('.crates .c')) === '3', 'dopo aver taggato "disco" un altro pezzo, la crate dinamica passa a 3');
+
+  console.log('Crate manuale');
+  await page.click('#new');
+  await page.fill('#cn', 'Warm up');
+  await page.click('[data-t=manuale]');
+  await page.click('[data-a=ok]');
+  await page.waitForSelector('#add');
+  await page.click('#add');
+  await page.waitForSelector('.modal .tune');
+  await page.locator('.modal .tune', { hasText: 'Slow Jam' }).click();
+  await page.locator('.modal .tune', { hasText: 'Funky Part' }).click();
+  await shot('7-picker');
+  await page.click('.modal [data-a=ok]');
+  await page.waitForFunction(() => !document.querySelector('.modal'));
+  await page.waitForSelector('#list .tune');
+  const man = await page.$$eval('#list .tune .bpm', (e) => e.map((x) => x.textContent));
+  check(JSON.stringify(man) === '["92","104.5"]', `crate manuale in BPM crescente: ${man}`);
+  const mtab = book.sheets.find((s) => s.name === 'Crate · Warm up');
+  check(!!mtab && mtab.formulas[0].includes('COUNTIFS'), 'tab della crate manuale con formula');
+  await page.locator('#list .tune', { hasText: 'Slow Jam' }).locator('[data-act=rm]').click();
+  await page.waitForFunction(() => document.querySelectorAll('#list .tune').length === 1);
+  check(true, 'pezzo tolto dalla crate manuale');
+  await shot('8-crate-manuale');
+
+  console.log('Offline');
+  {
+    const saved = await page.evaluate(() => ({ cfg: localStorage.getItem('cd.cfg'), data: localStorage.getItem('cd.data') }));
+    const c2 = await browser.newContext({ ...devices['Pixel 7'] });  // service worker attivo
+    const p2 = await c2.newPage();
+    p2.on('pageerror', (e) => errors.push('offline: ' + e.message));
+    await p2.goto('http://localhost:8765/');
+    await p2.evaluate((s) => { localStorage.setItem('cd.cfg', s.cfg); localStorage.setItem('cd.data', s.data); }, saved);
+    await p2.evaluate(() => navigator.serviceWorker.ready);
+    await p2.reload();
+    await p2.evaluate(() => navigator.serviceWorker.ready);
+    await c2.setOffline(true);
+    await p2.goto('http://localhost:8765/#crates');
+    await p2.waitForSelector('.crates li');
+    check(await p2.locator('.crates li').count() === 2 && await p2.isVisible('#net'), 'senza rete l\'app si apre e mostra le crate (con badge "offline")');
+    await p2.locator('.crates li').first().click();
+    await p2.waitForSelector('.tune');
+    check(await p2.locator('.tune').count() === 3, 'crate consultabile offline');
+    await p2.screenshot({ path: `${OUT}/9-offline.png` });
+    await c2.close();
+  }
+
+  console.log('Eliminazioni');
+  await page.click('[data-tab=tunes]');
+  await page.locator('.tune', { hasText: 'Funky Part' }).click();
+  await page.click('.modal [data-a=del]');
+  await page.waitForFunction(() => !document.querySelector('.modal'));
+  check(SS.getSheetByName('Crate manuali').data.length === 1, 'eliminando un pezzo spariscono anche i suoi legami con le crate');
+  await page.click('[data-tab=crates]');
+  await page.locator('.crates li', { hasText: 'Warm up' }).click();
+  await page.click('#del');
+  await page.waitForFunction(() => location.hash === '#crates');
+  check(!book.sheets.find((s) => s.name === 'Crate · Warm up'), 'eliminando la crate sparisce anche il suo tab');
+
+  check(errors.length === 0, 'nessun errore JavaScript' + (errors.length ? ': ' + errors.join(' | ') : ''));
+  check(!fetchLog.some((u) => u.includes('/track/999')), 'Deezer: un risultato di ricerca con titolo diverso non viene usato');
+  console.log('Tab del foglio:', book.sheets.map((s) => s.name).join(', '));
+  await browser.close();
+  server.close();
+  console.log(fails.length ? `\n${fails.length} CONTROLLI FALLITI` : '\nTUTTI I CONTROLLI OK');
+  process.exit(fails.length ? 1 : 0);
+})().catch((e) => { console.error(e); server.close(); process.exit(1); });

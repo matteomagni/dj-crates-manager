@@ -1,0 +1,507 @@
+/**
+ * DJ Crates Manager – backend su Google Apps Script.
+ *
+ * Il foglio Google è il database. Questo script:
+ *  - legge e scrive i tab Dischi, All Tunes, Crates, Crate manuali;
+ *  - crea un tab per ogni crate, con una formula che si aggiorna da sola;
+ *  - fa da intermediario verso Discogs (metadati) e Deezer (BPM),
+ *    così il token Discogs non finisce mai nel codice della web app.
+ *
+ * Proprietà dello script (Impostazioni progetto > Proprietà script):
+ *  - DISCOGS_TOKEN  il tuo token personale Discogs (da inserire a mano)
+ *  - APP_KEY        chiave condivisa con la web app (la genera setup())
+ *  - SHEET_ID       id del foglio (lo salva setup())
+ */
+
+var SHEETS = {
+  discs: {
+    name: 'Dischi',
+    headers: ['disc_id', 'discogs_id', 'barcode', 'artista', 'titolo', 'etichetta', 'catno',
+              'anno', 'copertina', 'stili', 'tracklist_json', 'aggiunto'],
+  },
+  tunes: {
+    name: 'All Tunes',
+    headers: ['track_id', 'disc_id', 'posizione', 'titolo', 'artista', 'generi', 'bpm', 'disco', 'aggiunto'],
+  },
+  crates: {
+    name: 'Crates',
+    headers: ['crate_id', 'nome', 'tipo', 'regola', 'tab'],
+  },
+  manual: {
+    name: 'Crate manuali',
+    headers: ['crate_id', 'track_id'],
+  },
+};
+
+var EDITABLE = ['titolo', 'artista', 'generi'];
+
+// ---------------------------------------------------------------- setup
+
+/** Da eseguire una volta dall'editor: crea i tab e genera la APP_KEY. */
+function setup() {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var props = PropertiesService.getScriptProperties();
+  props.setProperty('SHEET_ID', ss.getId());
+  if (!props.getProperty('APP_KEY')) {
+    props.setProperty('APP_KEY', Utilities.getUuid().replace(/-/g, '').slice(0, 20));
+  }
+  Object.keys(SHEETS).forEach(function (k) { table_(k); });
+  ['Foglio1', 'Sheet1', 'Foglio 1'].forEach(function (n) {
+    var s = ss.getSheetByName(n);
+    if (s && ss.getSheets().length > 1 && s.getLastRow() === 0) ss.deleteSheet(s);
+  });
+  Logger.log('APP_KEY da copiare nella web app: ' + props.getProperty('APP_KEY'));
+  if (!props.getProperty('DISCOGS_TOKEN')) {
+    Logger.log('ATTENZIONE: aggiungi DISCOGS_TOKEN nelle proprietà dello script.');
+  }
+}
+
+/** Ricrea le formule di tutti i tab delle crate (se le hai rotte a mano). */
+function rebuildCrateTabs() {
+  rows_('crates').forEach(buildCrateTab_);
+}
+
+// ---------------------------------------------------------------- HTTP
+
+function doGet() {
+  return json_({ ok: true, result: 'DJ Crates Manager backend attivo' });
+}
+
+function doPost(e) {
+  var out;
+  try {
+    var req = JSON.parse(e.postData.contents);
+    if (!req.key || req.key !== prop_('APP_KEY')) throw new Error('Chiave non valida');
+    var fn = ACTIONS[req.action];
+    if (!fn) throw new Error('Azione sconosciuta: ' + req.action);
+    out = { ok: true, result: fn(req) };
+  } catch (err) {
+    out = { ok: false, error: String((err && err.message) || err) };
+  }
+  return json_(out);
+}
+
+var ACTIONS = {
+  all: function () { return all_(); },
+  search: search_,
+  release: release_,
+  bpm: bpm_,
+  saveDisc: function (req) { return withLock_(function () { return saveDisc_(req); }); },
+  updateTune: function (req) { return withLock_(function () { return updateTune_(req); }); },
+  deleteTune: function (req) { return withLock_(function () { return deleteTune_(req); }); },
+  createCrate: function (req) { return withLock_(function () { return createCrate_(req); }); },
+  deleteCrate: function (req) { return withLock_(function () { return deleteCrate_(req); }); },
+  addToCrate: function (req) { return withLock_(function () { return addToCrate_(req); }); },
+  removeFromCrate: function (req) { return withLock_(function () { return removeFromCrate_(req); }); },
+};
+
+// ---------------------------------------------------------------- dati
+
+function all_() {
+  return {
+    tunes: rows_('tunes').map(strip_),
+    discs: rows_('discs').map(function (d) {
+      d = strip_(d);
+      try { d.tracks = JSON.parse(d.tracklist_json || '[]'); } catch (e) { d.tracks = []; }
+      delete d.tracklist_json;
+      return d;
+    }),
+    crates: rows_('crates').map(strip_),
+    manual: rows_('manual').map(strip_),
+  };
+}
+
+function saveDisc_(req) {
+  var d = req.disc || {};
+  if (!d.discogs_id) throw new Error('Disco senza id Discogs');
+  var discId = 'dg' + d.discogs_id;
+  var discs = rows_('discs');
+  if (!discs.some(function (x) { return String(x.disc_id) === discId; })) {
+    append_('discs', {
+      disc_id: discId,
+      discogs_id: String(d.discogs_id),
+      barcode: String(d.barcode || ''),
+      artista: d.artista || '',
+      titolo: d.titolo || '',
+      etichetta: d.etichetta || '',
+      catno: d.catno || '',
+      anno: String(d.anno || ''),
+      copertina: d.copertina || '',
+      stili: (d.stili || []).join(', '),
+      tracklist_json: JSON.stringify(d.tracks || []),
+      aggiunto: today_(),
+    });
+  }
+  var tunes = rows_('tunes');
+  (req.tracks || []).forEach(function (t) {
+    var dup = tunes.some(function (x) {
+      return x.disc_id === discId && String(x.posizione) === String(t.posizione);
+    });
+    if (dup) return;
+    append_('tunes', {
+      track_id: newId_('t'),
+      disc_id: discId,
+      posizione: String(t.posizione || ''),
+      titolo: String(t.titolo || ''),
+      artista: String(t.artista || ''),
+      generi: cleanGenres_(t.generi),
+      bpm: num_(t.bpm),
+      disco: (d.artista || '') + ' – ' + (d.titolo || ''),
+      aggiunto: today_(),
+    });
+  });
+  return all_();
+}
+
+function updateTune_(req) {
+  var t = req.tune || {};
+  var row = find_('tunes', 'track_id', t.track_id);
+  if (!row) throw new Error('Pezzo non trovato');
+  var vals = SHEETS.tunes.headers.map(function (h) {
+    if (h === 'bpm') return num_(t.bpm);
+    if (h === 'generi') return cleanGenres_(t.generi);
+    if (EDITABLE.indexOf(h) >= 0) return String(t[h] == null ? '' : t[h]);
+    return row[h];
+  });
+  table_('tunes').getRange(row._row, 1, 1, vals.length).setValues([vals]);
+  if (req.crate_ids) setTuneCrates_(t.track_id, req.crate_ids);
+  return all_();
+}
+
+function deleteTune_(req) {
+  var row = find_('tunes', 'track_id', req.track_id);
+  if (row) table_('tunes').deleteRow(row._row);
+  deleteWhere_('manual', function (m) { return m.track_id === req.track_id; });
+  return all_();
+}
+
+function setTuneCrates_(trackId, crateIds) {
+  var manualCrates = rows_('crates')
+    .filter(function (c) { return c.tipo === 'manuale'; })
+    .map(function (c) { return c.crate_id; });
+  var wanted = crateIds.filter(function (id) { return manualCrates.indexOf(id) >= 0; });
+  deleteWhere_('manual', function (m) {
+    return m.track_id === trackId && wanted.indexOf(m.crate_id) < 0;
+  });
+  var have = rows_('manual')
+    .filter(function (m) { return m.track_id === trackId; })
+    .map(function (m) { return m.crate_id; });
+  wanted.forEach(function (id) {
+    if (have.indexOf(id) < 0) append_('manual', { crate_id: id, track_id: trackId });
+  });
+}
+
+function createCrate_(req) {
+  var name = String(req.nome || '').trim();
+  if (!name) throw new Error('Dai un nome alla crate');
+  var tipo = req.tipo === 'manuale' ? 'manuale' : 'dinamica';
+  var regola = tipo === 'dinamica' ? cleanGenres_(req.regola) : '';
+  if (tipo === 'dinamica' && !regola) throw new Error('Indica almeno un genere');
+  var crate = { crate_id: newId_('c'), nome: name, tipo: tipo, regola: regola, tab: uniqueTab_('Crate · ' + name) };
+  append_('crates', crate);
+  buildCrateTab_(crate);
+  if (tipo === 'manuale' && req.track_ids) {
+    req.track_ids.forEach(function (id) { append_('manual', { crate_id: crate.crate_id, track_id: id }); });
+  }
+  var out = all_();
+  out.created = crate.crate_id;
+  return out;
+}
+
+function deleteCrate_(req) {
+  var c = find_('crates', 'crate_id', req.crate_id);
+  if (!c) return all_();
+  var sh = ss_().getSheetByName(c.tab);
+  if (sh) ss_().deleteSheet(sh);
+  table_('crates').deleteRow(c._row);
+  deleteWhere_('manual', function (m) { return m.crate_id === req.crate_id; });
+  return all_();
+}
+
+function addToCrate_(req) {
+  var have = rows_('manual')
+    .filter(function (m) { return m.crate_id === req.crate_id; })
+    .map(function (m) { return m.track_id; });
+  (req.track_ids || []).forEach(function (id) {
+    if (have.indexOf(id) < 0) append_('manual', { crate_id: req.crate_id, track_id: id });
+  });
+  return all_();
+}
+
+function removeFromCrate_(req) {
+  deleteWhere_('manual', function (m) {
+    return m.crate_id === req.crate_id && m.track_id === req.track_id;
+  });
+  return all_();
+}
+
+// ---------------------------------------------------------------- tab delle crate
+
+function buildCrateTab_(c) {
+  var ss = ss_();
+  var sh = ss.getSheetByName(c.tab) || ss.insertSheet(c.tab);
+  sh.clear();
+  sh.getRange(1, 1, 1, SHEETS.tunes.headers.length)
+    .setValues([SHEETS.tunes.headers]).setFontWeight('bold');
+  sh.setFrozenRows(1);
+  sh.getRange('A2').setFormula(crateFormula_(c));
+}
+
+/** Formula (sintassi inglese, come vuole setFormula) che filtra All Tunes e ordina per BPM. */
+function crateFormula_(c) {
+  var src = "'All Tunes'!A2:I";
+  var cond;
+  if (c.tipo === 'dinamica') {
+    var gs = normGenres_(c.regola).map(function (g) {
+      return g.replace(/"/g, '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    });
+    cond = 'REGEXMATCH(","&LOWER(SUBSTITUTE(\'All Tunes\'!F2:F," ",""))&",", ",(' + gs.join('|') + '),")';
+  } else {
+    cond = "COUNTIFS('Crate manuali'!A2:A,\"" + c.crate_id + "\",'Crate manuali'!B2:B,'All Tunes'!A2:A)>0";
+  }
+  return '=IFERROR(SORT(FILTER(' + src + ',' + cond + '),7,TRUE),"Nessun pezzo")';
+}
+
+function uniqueTab_(base) {
+  base = base.replace(/[\[\]\*\?\/\\:']/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 90);
+  var name = base, i = 2;
+  while (ss_().getSheetByName(name)) name = base + ' (' + (i++) + ')';
+  return name;
+}
+
+// ---------------------------------------------------------------- Discogs
+
+function discogs_(path) {
+  var token = prop_('DISCOGS_TOKEN');
+  if (!token) throw new Error('Manca DISCOGS_TOKEN nelle proprietà dello script');
+  var r = UrlFetchApp.fetch('https://api.discogs.com' + path, {
+    headers: { Authorization: 'Discogs token=' + token, 'User-Agent': 'DJCratesManager/0.1' },
+    muteHttpExceptions: true,
+  });
+  var code = r.getResponseCode();
+  if (code === 404) throw new Error('Disco non trovato su Discogs');
+  if (code === 429) throw new Error('Troppe richieste a Discogs, riprova tra un minuto');
+  if (code !== 200) throw new Error('Discogs ' + code + ': ' + r.getContentText().slice(0, 200));
+  return JSON.parse(r.getContentText());
+}
+
+function search_(req) {
+  var v = String(req.value || '').trim();
+  if (!v) throw new Error('Scrivi cosa cercare');
+  var p = { type: 'release', per_page: 30 };
+  if (req.mode === 'barcode') p.barcode = v.replace(/\D/g, '');
+  else if (req.mode === 'catno') p.catno = v;
+  else p.q = v;
+  var j = discogs_('/database/search?' + qs_(p));
+  return (j.results || []).map(function (r) {
+    return {
+      id: r.id,
+      title: r.title || '',
+      year: r.year || '',
+      country: r.country || '',
+      format: (r.format || []).join(', '),
+      label: (r.label || [])[0] || '',
+      catno: r.catno || '',
+      thumb: r.thumb || '',
+    };
+  });
+}
+
+function release_(req) {
+  var r = discogs_('/releases/' + Number(req.id));
+  var artist = artists_(r.artists);
+  var tracks = [];
+  var push = function (t) {
+    tracks.push({
+      posizione: t.position || '',
+      titolo: t.title || '',
+      artista: t.artists && t.artists.length ? artists_(t.artists) : artist,
+      durata: t.duration || '',
+    });
+  };
+  (r.tracklist || []).forEach(function (t) {
+    if (t.type_ === 'heading') return;
+    if (t.type_ === 'index') (t.sub_tracks || []).forEach(push);
+    else push(t);
+  });
+  var barcode = (r.identifiers || [])
+    .filter(function (i) { return i.type === 'Barcode'; })
+    .map(function (i) { return String(i.value).replace(/\D/g, ''); })
+    .filter(String)[0] || '';
+  var label = (r.labels || [])[0] || {};
+  return {
+    discogs_id: r.id,
+    artista: artist,
+    titolo: r.title || '',
+    etichetta: cleanName_(label.name || ''),
+    catno: label.catno || '',
+    anno: r.year || '',
+    copertina: (r.images && r.images[0] && r.images[0].uri) || r.thumb || '',
+    stili: (r.styles && r.styles.length) ? r.styles : (r.genres || []),
+    barcode: barcode,
+    formato: (r.formats || []).map(function (f) {
+      return f.name + (f.descriptions ? ' ' + f.descriptions.join(' ') : '');
+    }).join(', '),
+    tracks: tracks,
+  };
+}
+
+function artists_(list) {
+  list = list || [];
+  return list.map(function (a, i) {
+    var name = a.anv || cleanName_(a.name || '');
+    if (i === list.length - 1) return name;
+    var j = (a.join || '').trim();
+    return name + (!j || j === ',' ? ', ' : ' ' + j + ' ');
+  }).join('');
+}
+
+/** Discogs distingue gli omonimi con "(2)", "(3)"… : li togliamo. */
+function cleanName_(s) {
+  return String(s).replace(/\s\(\d+\)$/, '');
+}
+
+// ---------------------------------------------------------------- BPM (Deezer)
+
+function deezer_(path) {
+  var r = UrlFetchApp.fetch('https://api.deezer.com' + path, { muteHttpExceptions: true });
+  if (r.getResponseCode() !== 200) return null;
+  var j = JSON.parse(r.getContentText());
+  return j && j.error ? null : j;
+}
+
+/** Per ogni pezzo scelto prova a ricavare il BPM da Deezer. Restituisce {bpm, fonte} o null. */
+function bpm_(req) {
+  var tracks = req.tracks || [];
+  var res = tracks.map(function () { return null; });
+  var album = null;
+  var bc = String(req.barcode || '').replace(/\D/g, '');
+  if (bc) {
+    var cands = [bc];
+    if (bc.length === 12) cands.push('0' + bc);
+    if (bc.length === 13 && bc.charAt(0) === '0') cands.push(bc.slice(1));
+    for (var i = 0; i < cands.length && !album; i++) {
+      var a = deezer_('/album/upc:' + cands[i]);
+      if (a && a.id) album = a;
+    }
+  }
+  var albumTracks = album && album.tracks ? album.tracks.data || [] : [];
+  tracks.forEach(function (t, i) {
+    var match = albumTracks.filter(function (x) { return sameTitle_(x.title, t.titolo); })[0];
+    if (!match) {
+      var q = 'artist:"' + String(t.artista || '').replace(/"/g, '') + '" track:"' +
+              String(t.titolo || '').replace(/"/g, '') + '"';
+      var s = deezer_('/search?limit=5&q=' + encodeURIComponent(q));
+      if (s && s.data) match = s.data.filter(function (x) { return sameTitle_(x.title, t.titolo); })[0];
+    }
+    if (!match) return;
+    var d = deezer_('/track/' + match.id);
+    if (d && d.bpm > 0) res[i] = { bpm: Math.round(d.bpm * 10) / 10, fonte: 'Deezer' };
+  });
+  return res;
+}
+
+function sameTitle_(a, b) {
+  var n = function (s) {
+    return String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+      .replace(/\(.*?\)|\[.*?\]/g, '').replace(/[^a-z0-9]/g, '');
+  };
+  var x = n(a), y = n(b);
+  return !!x && !!y && (x === y || x.indexOf(y) === 0 || y.indexOf(x) === 0);
+}
+
+// ---------------------------------------------------------------- utilità foglio
+
+function ss_() {
+  var id = prop_('SHEET_ID');
+  return id ? SpreadsheetApp.openById(id) : SpreadsheetApp.getActiveSpreadsheet();
+}
+
+function table_(key) {
+  var def = SHEETS[key];
+  var ss = ss_();
+  var sh = ss.getSheetByName(def.name);
+  if (!sh) {
+    sh = ss.insertSheet(def.name);
+    // tutto come testo (così i codici a barre non perdono gli zeri), tranne il BPM
+    sh.getRange(1, 1, sh.getMaxRows(), def.headers.length).setNumberFormat('@');
+    if (key === 'tunes') sh.getRange('G:G').setNumberFormat('0.0');
+    sh.getRange(1, 1, 1, def.headers.length).setValues([def.headers]).setFontWeight('bold');
+    sh.setFrozenRows(1);
+  }
+  return sh;
+}
+
+function rows_(key) {
+  var values = table_(key).getDataRange().getValues();
+  var head = values.shift() || [];
+  var out = [];
+  values.forEach(function (r, i) {
+    if (r[0] === '' || r[0] == null) return;
+    var o = { _row: i + 2 };
+    head.forEach(function (h, j) { o[h] = r[j] instanceof Date ? r[j].toISOString().slice(0, 10) : r[j]; });
+    out.push(o);
+  });
+  return out;
+}
+
+function append_(key, obj) {
+  table_(key).appendRow(SHEETS[key].headers.map(function (h) { return obj[h] == null ? '' : obj[h]; }));
+}
+
+function find_(key, field, value) {
+  return rows_(key).filter(function (r) { return String(r[field]) === String(value); })[0] || null;
+}
+
+function deleteWhere_(key, pred) {
+  var sh = table_(key);
+  rows_(key).filter(pred).map(function (r) { return r._row; })
+    .sort(function (a, b) { return b - a; })
+    .forEach(function (n) { sh.deleteRow(n); });
+}
+
+function strip_(o) {
+  var c = {};
+  Object.keys(o).forEach(function (k) { if (k !== '_row') c[k] = o[k]; });
+  return c;
+}
+
+function withLock_(fn) {
+  var lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try { return fn(); } finally { lock.releaseLock(); }
+}
+
+function normGenres_(s) {
+  return String(s || '').toLowerCase().split(',')
+    .map(function (x) { return x.replace(/\s+/g, ''); })
+    .filter(String);
+}
+
+function cleanGenres_(s) {
+  var seen = {};
+  return String(s || '').split(',').map(function (x) { return x.trim(); })
+    .filter(function (x) {
+      var k = x.toLowerCase().replace(/\s+/g, '');
+      if (!k || seen[k]) return false;
+      seen[k] = true;
+      return true;
+    }).join(', ');
+}
+
+function num_(v) {
+  var n = parseFloat(String(v == null ? '' : v).replace(',', '.'));
+  return isNaN(n) || n <= 0 ? '' : Math.round(n * 10) / 10;
+}
+
+function prop_(k) { return PropertiesService.getScriptProperties().getProperty(k); }
+function newId_(p) { return p + Utilities.getUuid().replace(/-/g, '').slice(0, 10); }
+function today_() { return new Date().toISOString().slice(0, 10); }
+function qs_(p) {
+  return Object.keys(p).map(function (k) {
+    return encodeURIComponent(k) + '=' + encodeURIComponent(p[k]);
+  }).join('&');
+}
+function json_(o) {
+  return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON);
+}
