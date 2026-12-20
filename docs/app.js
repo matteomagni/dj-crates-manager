@@ -92,7 +92,9 @@ function setTitle(t) { $('#title').textContent = t; }
 
 /** Normalizza i generi per confrontarli: minuscolo, senza spazi. "Italo Disco" = "italodisco". */
 const normG = (s) => String(s || '').toLowerCase().split(',').map((x) => x.replace(/\s+/g, '')).filter(Boolean);
-const splitG = (s) => String(s || '').split(',').map((x) => x.trim()).filter(Boolean);
+/** Generi sempre in minuscolo, per mostrarli e per confrontarli. */
+const splitG = (s) => String(s || '').split(',').map((x) => x.trim().replace(/\s+/g, ' ').toLowerCase()).filter(Boolean);
+const cleanG = (s) => [...new Set(splitG(s))].join(', ');
 const fmtBpm = (v) => (v === '' || v == null || isNaN(Number(v)) || Number(v) <= 0)
   ? '' : String(Math.round(Number(v) * 10) / 10);
 
@@ -353,7 +355,7 @@ async function goReview() {
   if (!picked.length) return toast('Seleziona almeno un pezzo', true);
   f.review = picked.map((t) => ({
     posizione: t.posizione, titolo: t.titolo, artista: t.artista,
-    generi: (rel.stili || []).join(', '), bpm: '', in: '', out: '', fonte: '',
+    generi: cleanG((rel.stili || []).join(',')), bpm: '', in: '', out: '', fonte: '',
   }));
   busy('Cerco i BPM…');
   try {
@@ -429,7 +431,7 @@ function renderScan() {
         <div><div class="t">${esc(rel.artista)} – ${esc(rel.titolo)}</div>
           <div class="m">${esc([rel.etichetta, rel.catno, rel.anno].filter(Boolean).join(' · '))}</div>
           <div class="m">${esc(rel.formato || '')}</div>
-          <div class="chips">${(rel.stili || []).map((s) => `<span class="chip">${esc(s)}</span>`).join('')}</div></div>
+          <div class="chips">${splitG((rel.stili || []).join(',')).map((s) => `<span class="chip">${esc(s)}</span>`).join('')}</div></div>
       </div>
       <h3>Quali pezzi suonerai?</h3>
       <ul class="tracks">${rel.tracks.map((t, i) => {
@@ -476,7 +478,7 @@ function renderScan() {
           <div class="pos">${esc(t.posizione)}</div>
           <label class="f">Titolo</label><input type="text" data-k="titolo" value="${esc(t.titolo)}">
           <label class="f">Artista</label><input type="text" data-k="artista" value="${esc(t.artista)}">
-          <label class="f">Generi (separati da virgola)</label><input type="text" data-k="generi" list="gl" value="${esc(t.generi)}">
+          <label class="f">Generi (separati da virgola)</label><input type="text" data-k="generi" list="gl" autocapitalize="none" class="g-in" value="${esc(t.generi)}">
           <label class="f">BPM</label>
           <div class="bpm-in"><input type="text" inputmode="decimal" data-k="bpm" value="${esc(fmtBpm(t.bpm))}" placeholder="non trovato">
             <button class="btn" data-tap>Tap tempo</button></div>
@@ -500,7 +502,7 @@ function renderScan() {
       const rel = f.release;
       await write('saveDisc', {
         disc: { ...rel, barcode: f.scanned || rel.barcode },
-        tracks: f.review.map((t) => ({ ...t, bpm: String(t.bpm).replace(',', '.') })),
+        tracks: f.review.map((t) => ({ ...t, generi: cleanG(t.generi), bpm: String(t.bpm).replace(',', '.') })),
       });
       toast(`${f.review.length === 1 ? 'Pezzo salvato' : f.review.length + ' pezzi salvati'} in All Tunes`);
       state.flow = { step: 'search', mode: f.mode };
@@ -522,7 +524,7 @@ function openTuneEditor(id) {
     <datalist id="gl2">${allGenres().map((g) => `<option value="${esc(g)}">`).join('')}</datalist>
     <label class="f">Titolo</label><input type="text" data-k="titolo" value="${esc(t.titolo)}">
     <label class="f">Artista</label><input type="text" data-k="artista" value="${esc(t.artista)}">
-    <label class="f">Generi (separati da virgola)</label><input type="text" data-k="generi" list="gl2" value="${esc(t.generi)}">
+    <label class="f">Generi (separati da virgola)</label><input type="text" data-k="generi" list="gl2" autocapitalize="none" class="g-in" value="${esc(t.generi)}">
     <label class="f">BPM</label>
     <div class="bpm-in"><input type="text" inputmode="decimal" data-k="bpm" value="${esc(fmtBpm(t.bpm))}">
       <button class="btn" data-a="tap">Tap tempo</button></div>
@@ -555,6 +557,7 @@ function openTuneEditor(id) {
     if (a === 'save') {
       const tune = { track_id: id };
       $$('[data-k]', m.el).forEach((inp) => { tune[inp.dataset.k] = inp.value; });
+      tune.generi = cleanG(tune.generi);
       const crate_ids = $$('.chips input:checked', m.el).map((c) => c.value);
       await write('updateTune', { tune, crate_ids });
       m.close(); toast('Salvato'); route();
@@ -598,7 +601,7 @@ function openNewCrate() {
     <div class="seg two" id="ct"><button data-t="dinamica" class="on">Dinamica</button><button data-t="manuale">Manuale</button></div>
     <div id="dyn">
       <p class="hint">Contiene tutti i pezzi con almeno uno di questi generi, anche quelli che aggiungerai in futuro.</p>
-      <label class="f">Generi</label><input type="text" id="cg" placeholder="es. disco, italo-disco">
+      <label class="f">Generi</label><input type="text" id="cg" class="g-in" autocapitalize="none" placeholder="es. disco, italo-disco">
       ${genres.length ? `<div class="chips">${genres.map((g) => `<button class="chip" data-g="${esc(g)}">${esc(g)}</button>`).join('')}</div>` : ''}
     </div>
     <p class="hint" id="man" hidden>Dopo averla creata aggiungi i pezzi uno a uno.</p>
@@ -622,7 +625,7 @@ function openNewCrate() {
     const a = e.target.closest('[data-a]')?.dataset.a;
     if (a === 'cancel') return m.close();
     if (a === 'ok') {
-      const d = await write('createCrate', { nome: $('#cn', m.el).value, tipo, regola: $('#cg', m.el).value }, 'Creo la crate…');
+      const d = await write('createCrate', { nome: $('#cn', m.el).value, tipo, regola: cleanG($('#cg', m.el).value) }, 'Creo la crate…');
       m.close();
       location.hash = '#crate/' + d.created;
     }
@@ -754,6 +757,10 @@ function route() {
 function updateNet() { $('#net').hidden = navigator.onLine; }
 
 window.addEventListener('hashchange', route);
+// i campi dei generi passano in minuscolo appena lasci il campo
+document.addEventListener('change', (e) => {
+  if (e.target.classList && e.target.classList.contains('g-in')) e.target.value = cleanG(e.target.value);
+});
 window.addEventListener('online', updateNet);
 window.addEventListener('offline', updateNet);
 

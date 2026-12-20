@@ -128,7 +128,7 @@ function saveDisc_(req) {
       catno: d.catno || '',
       anno: String(d.anno || ''),
       copertina: d.copertina || '',
-      stili: (d.stili || []).join(', '),
+      stili: cleanGenres_((d.stili || []).join(',')),
       tracklist_json: JSON.stringify(d.tracks || []),
       aggiunto: today_(),
     });
@@ -440,8 +440,34 @@ function table_(key) {
 
 var CHECKED_ = {};
 
-/** Fogli creati con una versione precedente: aggiunge in fondo le colonne mancanti. */
+/** Fogli creati con una versione precedente: li porta al formato attuale. */
 function migrate_(key, sh) {
+  CHECKED_[key] = true;
+  addMissingColumns_(key, sh);
+  if (GENRE_COL_[key]) lowerGenres_(sh, GENRE_COL_[key]);
+}
+
+/** Colonne che contengono generi: vanno sempre in minuscolo. */
+var GENRE_COL_ = { tunes: 'generi', crates: 'regola', discs: 'stili' };
+
+function lowerGenres_(sh, header) {
+  var last = sh.getLastRow();
+  if (last < 2) return;
+  var head = sh.getRange(1, 1, 1, Math.max(sh.getLastColumn(), 1)).getValues()[0].map(String);
+  var col = head.indexOf(header) + 1;
+  if (!col) return;
+  var range = sh.getRange(2, col, last - 1, 1);
+  var changed = false;
+  var out = range.getValues().map(function (r) {
+    var v = cleanGenres_(r[0]);
+    if (v !== String(r[0])) changed = true;
+    return [v];
+  });
+  if (changed) range.setValues(out);
+}
+
+/** Aggiunge in fondo le colonne introdotte da versioni più recenti. */
+function addMissingColumns_(key, sh) {
   var def = SHEETS[key];
   var width = Math.max(sh.getLastColumn(), 1);
   var head = sh.getRange(1, 1, 1, width).getValues()[0].map(String);
@@ -453,7 +479,6 @@ function migrate_(key, sh) {
   }
   sh.getRange(1, first, sh.getMaxRows(), missing.length).setNumberFormat('@');
   sh.getRange(1, first, 1, missing.length).setValues([missing]).setFontWeight('bold');
-  CHECKED_[key] = true;
   if (key === 'tunes') rebuildCrateTabs(); // le formule devono includere le nuove colonne
 }
 
@@ -505,9 +530,10 @@ function normGenres_(s) {
     .filter(String);
 }
 
+/** Generi puliti: sempre minuscoli, senza doppioni né spazi in eccesso. */
 function cleanGenres_(s) {
   var seen = {};
-  return String(s || '').split(',').map(function (x) { return x.trim(); })
+  return String(s || '').split(',').map(function (x) { return x.trim().replace(/\s+/g, ' ').toLowerCase(); })
     .filter(function (x) {
       var k = x.toLowerCase().replace(/\s+/g, '');
       if (!k || seen[k]) return false;
