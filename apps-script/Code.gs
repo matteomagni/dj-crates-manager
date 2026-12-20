@@ -24,8 +24,7 @@ var SHEETS = {
   tunes: {
     name: 'All Tunes',
     // nuove colonne sempre in fondo: il BPM deve restare in G (7ª colonna) per le formule delle crate
-    headers: ['track_id', 'disc_id', 'posizione', 'titolo', 'artista', 'generi', 'bpm', 'disco', 'aggiunto', 'in', 'out',
-              'spotify', 'youtube'],
+    headers: ['track_id', 'disc_id', 'posizione', 'titolo', 'artista', 'generi', 'bpm', 'disco', 'aggiunto', 'in', 'out', 'youtube'],
   },
   crates: {
     name: 'Crates',
@@ -173,12 +172,12 @@ function updateTune_(req) {
   var t = req.tune || {};
   var row = find_('tunes', 'track_id', t.track_id);
   if (!row) throw new Error('Pezzo non trovato');
-  // titolo o artista cambiati: i link salvati a Spotify/YouTube non valgono più
+  // titolo o artista cambiati: il video salvato non vale più
   var renamed = (t.titolo != null && String(t.titolo) !== String(row.titolo)) ||
                 (t.artista != null && String(t.artista) !== String(row.artista));
   var vals = SHEETS.tunes.headers.map(function (h) {
     if (h === 'bpm') return num_(t.bpm);
-    if ((h === 'spotify' || h === 'youtube') && renamed) return '';
+    if (h === 'youtube' && renamed) return '';
     if (h === 'generi') return cleanGenres_(t.generi);
     if (EDITABLE.indexOf(h) >= 0) return String(t[h] == null ? '' : t[h]);
     return row[h];
@@ -188,7 +187,7 @@ function updateTune_(req) {
   return all_();
 }
 
-/** Salva la versione scelta per ogni pezzo: links = [{track_id, spotify?, youtube?}] (URL). */
+/** Salva il video scelto per ogni pezzo: links = [{track_id, youtube}] (URL). */
 function saveLinks_(req) {
   var sh = table_('tunes');
   var head = sh.getRange(1, 1, 1, sh.getLastColumn()).getValues()[0].map(String);
@@ -197,11 +196,8 @@ function saveLinks_(req) {
   (req.links || []).forEach(function (l) {
     var row = byId[l.track_id];
     if (!row) return;
-    ['spotify', 'youtube'].forEach(function (k) {
-      if (l[k] == null) return;
-      var col = head.indexOf(k) + 1;
-      if (col) sh.getRange(row, col, 1, 1).setValues([[String(l[k])]]);
-    });
+    var col = head.indexOf('youtube') + 1;
+    if (col && l.youtube != null) sh.getRange(row, col, 1, 1).setValues([[String(l.youtube)]]);
   });
   return all_();
 }

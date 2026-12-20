@@ -531,8 +531,7 @@ function openTuneEditor(id) {
     ${inOutFields(t)}
     ${manual.length ? `<label class="f">Crate manuali</label>
       <div class="chips">${manual.map((c) => `<label class="chip"><input type="checkbox" value="${esc(c.crate_id)}" ${mine.has(c.crate_id) ? 'checked' : ''}> ${esc(c.nome)}</label>`).join('')}</div>` : ''}
-    <div class="actions">${t.spotify ? `<a class="btn small" href="${esc(t.spotify)}" target="_blank" rel="noopener">Spotify</a>` : ''}
-      ${t.youtube ? `<a class="btn small" href="${esc(t.youtube)}" target="_blank" rel="noopener">YouTube</a>` : ''}
+    <div class="actions">${t.youtube ? `<a class="btn small" href="${esc(t.youtube)}" target="_blank" rel="noopener">YouTube</a>` : ''}
       <button class="btn small" data-a="disc">Apri disco</button></div>
     <div class="actions">
       <button class="btn danger" data-a="del">Elimina</button>
@@ -630,7 +629,7 @@ function openAddToCrate(ids, after) {
   $('#nc', m.el).addEventListener('keydown', (e) => { if (e.key === 'Enter') $('[data-a=ok]', m.el).click(); });
 }
 
-// ------------------------------------------------------------ playlist su Spotify e YouTube
+// ------------------------------------------------------------ playlist su YouTube
 
 /** Testo normalizzato per confrontare titoli: minuscolo, senza accenti, 12" → 12inch. */
 function normT(s) {
@@ -678,7 +677,7 @@ function tuneYear(t) {
 }
 
 /**
- * Quanto un risultato (Spotify o YouTube) somiglia al pezzo del disco.
+ * Quanto un video di YouTube somiglia al pezzo del disco.
  * Titolo e artista devono corrispondere; poi conta la versione: quella scritta sul disco
  * se c'è (Dub, Larry Levan Mix…), altrimenti preferisce quella lunga (extended, 12");
  * radio edit e 7" vanno bene, live, cover, karaoke e mix lunghi no. Se Discogs dà la durata, vince il risultato con la durata più vicina.
@@ -726,183 +725,56 @@ function scoreCand(t, c) {
   return Math.round(s);
 }
 
-// ---------- Spotify (accesso con PKCE: nessun segreto nella web app)
-
-const LS_SP = 'cd.spotify';
-const LS_SP_PKCE = 'cd.spotify.pkce';
-const SP_SCOPES = 'playlist-modify-private playlist-modify-public';
-const redirectUri = () => location.origin + location.pathname;
-const b64url = (bytes) => btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-const spIdOf = (url) => (String(url || '').match(/track[/:]([A-Za-z0-9]{22})/) || [])[1] || '';
-const ytIdOf = (url) => (String(url || '').match(/(?:v=|youtu\.be\/)([\w-]{11})/) || [])[1] || '';
-
-async function spLogin(resume) {
-  const id = state.cfg.spotifyId;
-  if (!id) throw new Error('Inserisci il Client ID di Spotify in Impostazioni');
-  const verifier = b64url(crypto.getRandomValues(new Uint8Array(48)));
-  const challenge = b64url(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier))));
-  const st = b64url(crypto.getRandomValues(new Uint8Array(12)));
-  localStorage.setItem(LS_SP_PKCE, JSON.stringify({ verifier, state: st, resume }));
-  location.href = 'https://accounts.spotify.com/authorize?' + new URLSearchParams({
-    client_id: id, response_type: 'code', redirect_uri: redirectUri(),
-    code_challenge_method: 'S256', code_challenge: challenge, scope: SP_SCOPES, state: st,
-  });
-}
-
-async function spToken(body) {
-  const r = await fetch('https://accounts.spotify.com/api/token', {
-    method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-    body: new URLSearchParams({ client_id: state.cfg.spotifyId, ...body }),
-  });
-  const j = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error('Accesso a Spotify non riuscito: ' + (j.error_description || j.error || r.status));
-  const old = JSON.parse(localStorage.getItem(LS_SP) || '{}');
-  const tok = { access: j.access_token, refresh: j.refresh_token || old.refresh, exp: Date.now() + (j.expires_in - 60) * 1000 };
-  localStorage.setItem(LS_SP, JSON.stringify(tok));
-  return tok;
-}
-
-/** Di ritorno da Spotify con ?code=…: prende il token e riapre la crate da cui eri partito. */
-async function spCallback() {
-  const p = new URLSearchParams(location.search);
-  if (!p.has('code') && !p.has('error')) return null;
-  const pk = JSON.parse(localStorage.getItem(LS_SP_PKCE) || 'null');
-  localStorage.removeItem(LS_SP_PKCE);
-  history.replaceState(null, '', location.pathname + (pk && pk.resume ? '#crate/' + encodeURIComponent(pk.resume) : location.hash));
-  if (!pk || p.get('state') !== pk.state) return null;
-  if (p.has('error')) { toast('Accesso a Spotify annullato', true); return null; }
-  busy('Collego Spotify…');
-  try { await spToken({ grant_type: 'authorization_code', code: p.get('code'), redirect_uri: redirectUri(), code_verifier: pk.verifier }); }
-  finally { busy(false); }
-  return pk.resume;
-}
-
-async function spAccess() {
-  let tok = JSON.parse(localStorage.getItem(LS_SP) || 'null');
-  if (tok && tok.exp > Date.now()) return tok.access;
-  if (tok && tok.refresh) {
-    try { return (await spToken({ grant_type: 'refresh_token', refresh_token: tok.refresh })).access; } catch (e) { /* rifà l'accesso */ }
-  }
-  return null;
-}
-
-async function sp(path, opt = {}) {
-  const access = await spAccess();
-  if (!access) throw new Error('Spotify scollegato: riprova per accedere di nuovo');
-  for (let tries = 0; ; tries++) {
-    const r = await fetch('https://api.spotify.com/v1' + path, {
-      ...opt, headers: { Authorization: 'Bearer ' + access, ...(opt.body ? { 'Content-Type': 'application/json' } : {}) },
-    });
-    if (r.status === 429 && tries < 3) { await new Promise((ok) => setTimeout(ok, 1000 * (Number(r.headers.get('Retry-After')) || 2))); continue; }
-    if (r.status === 401) { localStorage.removeItem(LS_SP); throw new Error('Spotify scollegato: riprova per accedere di nuovo'); }
-    if (r.status === 403) throw new Error('Spotify ha rifiutato la richiesta: serve un account Premium, aggiunto tra gli utenti dell\'app nella Dashboard di Spotify');
-    if (!r.ok) throw new Error('Spotify ' + r.status);
-    return r.status === 204 ? null : r.json();
-  }
-}
-
-const spCand = (x) => ({
-  id: x.id, uri: x.uri, url: (x.external_urls && x.external_urls.spotify) || 'https://open.spotify.com/track/' + x.id,
-  title: x.name, artist: (x.artists || []).map((a) => a.name).join(', '),
-  album: x.album ? x.album.name : '', year: x.album ? String(x.album.release_date || '').slice(0, 4) : '',
-  dur: Math.round((x.duration_ms || 0) / 1000),
-});
-
-async function spSearch(t) {
-  const clean = (s) => String(s).replace(/["':]/g, ' ').replace(/\s+/g, ' ').trim();
-  const art = clean(String(t.artista).split(/,|&| feat\.? /i)[0]);
-  const base = clean(baseTitle(t.titolo));
-  const seen = new Map();
-  // prima titolo e artista esatti, poi il titolo completo (con la versione), poi testo libero
-  for (const q of [`track:${base} artist:${art}`, `${clean(t.titolo)} ${art}`, `${base} ${art}`]) {
-    const j = await sp('/search?' + new URLSearchParams({ q, type: 'track', limit: 10 }));
-    ((j.tracks && j.tracks.items) || []).forEach((x) => { if (x && !seen.has(x.id)) seen.set(x.id, spCand(x)); });
-    if ([...seen.values()].some((c) => scoreCand(t, c) >= GOOD + 30)) break;
-  }
-  const saved = spIdOf(t.spotify);
-  if (saved && !seen.has(saved)) {
-    try { seen.set(saved, spCand(await sp('/tracks/' + saved))); } catch (e) { /* link non più valido */ }
-  }
-  return [...seen.values()];
-}
-
 // ---------- YouTube (tramite lo script, con l'account Google del foglio)
 
+const ytIdOf = (url) => (String(url || '').match(/(?:v=|youtu\.be\/)([\w-]{11})/) || [])[1] || '';
 const ytQuery = (t) => `${String(t.artista).split(/,|&/)[0].trim()} ${t.titolo}`;
 
-// ---------- scheda della playlist
-
-/** Bottone "Playlist" di una crate: scegli il servizio, controlla le versioni trovate, crea. */
-function openPlaylist(c, list, svc) {
+/** Bottone "Playlist YouTube" di una crate: cerca le versioni, le fa controllare, crea la playlist. */
+function openPlaylist(c, list) {
   const m = modal(`
-    <h2>Playlist da “${esc(c.nome)}”</h2>
-    <div id="pl-body">
-      <p class="hint">${list.length} pezzi, nell'ordine della crate. Per ogni pezzo cerco la versione del disco
-        (extended, 12", dub…), poi puoi controllare le scelte prima di creare la playlist.</p>
-      <div class="pl-svc">
-        <button class="btn big sp" data-svc="spotify">Spotify</button>
-        <button class="btn big yt" data-svc="youtube">YouTube</button>
-      </div>
-    </div>
+    <h2>Playlist YouTube da “${esc(c.nome)}”</h2>
+    <div id="pl-body"><p class="hint">Cerco le versioni dei tuoi dischi…</p></div>
     <div class="actions"><button class="btn" data-a="cancel">Chiudi</button></div>`, 'pl');
-  m.el.addEventListener('click', (e) => {
-    if (e.target.closest('[data-a=cancel]')) return m.close();
-    const b = e.target.closest('[data-svc]');
-    if (b) safe(() => plSearch(m, c, list, b.dataset.svc));
+  m.el.addEventListener('click', (e) => { if (e.target.closest('[data-a=cancel]')) m.close(); });
+  safe(async () => {
+    try { await plSearch(m, c, list); } catch (e) { m.close(); throw e; }
   });
-  if (svc) safe(() => plSearch(m, c, list, svc));
 }
 
-async function plSearch(m, c, list, svc) {
+async function plSearch(m, c, list) {
   if (!list.length) throw new Error('La crate è vuota');
-  if (svc === 'spotify' && !(await spAccess())) return spLogin(c.crate_id);
   const rows = list.map((t) => ({ t, cands: [], pick: -1, err: '' }));
-  const pickBest = (r) => {
+  // i video scelti in passato non si cercano di nuovo: le ricerche su YouTube sono 100 al giorno
+  const saved = rows.filter((r) => ytIdOf(r.t.youtube));
+  const todo = rows.filter((r) => !ytIdOf(r.t.youtube));
+  try {
+    if (saved.length) {
+      busy('Recupero i video già scelti…');
+      const info = await api('ytVideos', { ids: saved.map((r) => ytIdOf(r.t.youtube)) });
+      saved.forEach((r, i) => { if (info[i]) r.cands = [info[i]]; else todo.push(r); });
+    }
+    for (let i = 0; i < todo.length; i += 10) {
+      busy(`Cerco su YouTube… ${Math.min(i + 10, todo.length)}/${todo.length}`);
+      const chunk = todo.slice(i, i + 10);
+      const res = await api('ytSearch', { queries: chunk.map((r) => ytQuery(r.t)) });
+      chunk.forEach((r, j) => { r.cands = res[j].cands || []; r.err = res[j].error || ''; });
+      if (res.some((x) => x.error)) { toast(res.find((x) => x.error).error, true); todo.slice(i + 10).forEach((r) => { r.err = 'non cercato'; }); break; }
+    }
+  } finally { busy(false); }
+  rows.forEach((r) => {
     r.cands.forEach((x) => { x.score = scoreCand(r.t, x); });
-    const saved = svc === 'spotify' ? spIdOf(r.t.spotify) : ytIdOf(r.t.youtube);
-    r.cands.sort((a, b) => (b.id === saved) - (a.id === saved) || b.score - a.score);
-    r.saved = !!saved && r.cands[0] && r.cands[0].id === saved;
+    const s = ytIdOf(r.t.youtube);
+    r.cands.sort((a, b) => (b.id === s) - (a.id === s) || b.score - a.score);
+    r.saved = !!s && r.cands[0] && r.cands[0].id === s;
     r.pick = r.cands.length && (r.saved || r.cands[0].score >= GOOD) ? 0 : -1;
-  };
-  if (svc === 'spotify') {
-    let n = 0;
-    const queue = [...rows];
-    const worker = async () => {
-      for (let r; (r = queue.shift());) {
-        busy(`Cerco su Spotify… ${++n}/${rows.length}`);
-        r.cands = await spSearch(r.t);
-        pickBest(r);
-      }
-    };
-    try { await Promise.all([worker(), worker(), worker()]); } finally { busy(false); }
-  } else {
-    // i video scelti in passato non si cercano di nuovo: le ricerche su YouTube sono 100 al giorno
-    const saved = rows.filter((r) => ytIdOf(r.t.youtube));
-    const todo = rows.filter((r) => !ytIdOf(r.t.youtube));
-    try {
-      if (saved.length) {
-        busy('Recupero i video già scelti…');
-        const info = await api('ytVideos', { ids: saved.map((r) => ytIdOf(r.t.youtube)) });
-        saved.forEach((r, i) => { if (info[i]) r.cands = [info[i]]; else todo.push(r); });
-      }
-      for (let i = 0; i < todo.length; i += 10) {
-        busy(`Cerco su YouTube… ${Math.min(i + 10, todo.length)}/${todo.length}`);
-        const chunk = todo.slice(i, i + 10);
-        const res = await api('ytSearch', { queries: chunk.map((r) => ytQuery(r.t)) });
-        chunk.forEach((r, j) => { r.cands = res[j].cands || []; r.err = res[j].error || ''; });
-        if (res.some((x) => x.error)) { toast(res.find((x) => x.error).error, true); todo.slice(i + 10).forEach((r) => { r.err = 'non cercato'; }); break; }
-      }
-    } finally { busy(false); }
-    rows.forEach(pickBest);
-  }
-  plReview(m, c, rows, svc);
+  });
+  plReview(m, c, rows);
 }
 
-function plReview(m, c, rows, svc) {
-  const name = svc === 'spotify' ? 'Spotify' : 'YouTube';
+function plReview(m, c, rows) {
   const opt = (x, i, r) => `<option value="${i}" ${r.pick === i ? 'selected' : ''}>${esc(
-    [x.title, svc === 'spotify' ? x.artist : x.channel, svc === 'spotify' ? [x.album, x.year].filter(Boolean).join(' ') : '', fmtDur(x.dur)]
-      .filter(Boolean).join(' · '))}${x.score >= GOOD + 30 ? ' ★' : ''}</option>`;
+    [x.title, x.channel, fmtDur(x.dur)].filter(Boolean).join(' · '))}${x.score >= GOOD + 30 ? ' ★' : ''}</option>`;
   const body = $('#pl-body', m.el);
   const draw = () => {
     const n = rows.filter((r) => r.pick >= 0).length;
@@ -924,8 +796,8 @@ function plReview(m, c, rows, svc) {
       }).join('')}</ul>
       <label class="f">Nome della playlist</label>
       <input type="text" id="pl-name" value="${esc(state.plName || c.nome)}">
-      <button class="btn primary big" id="pl-go" ${n ? '' : 'disabled'} style="margin-top:12px">Crea playlist su ${name} (${n})</button>
-      <p class="hint">La playlist è privata. Le versioni scelte restano salvate nel foglio (colonna ${svc}) per la prossima volta.</p>`;
+      <button class="btn primary big" id="pl-go" ${n ? '' : 'disabled'} style="margin-top:12px">Crea playlist su YouTube (${n})</button>
+      <p class="hint">La playlist è privata. Le versioni scelte restano salvate nel foglio (colonna youtube) per la prossima volta.</p>`;
   };
   draw();
   body.onchange = (e) => {
@@ -936,37 +808,25 @@ function plReview(m, c, rows, svc) {
     draw();
   };
   body.onclick = (e) => {
-    if (e.target.id === 'pl-go') safe(() => plCreate(m, c, rows, svc, $('#pl-name', m.el).value.trim() || c.nome));
+    if (e.target.id === 'pl-go') safe(() => plCreate(m, c, rows, $('#pl-name', m.el).value.trim() || c.nome));
   };
 }
 
-async function plCreate(m, c, rows, svc, title) {
+async function plCreate(m, c, rows, title) {
   const chosen = rows.filter((r) => r.pick >= 0).map((r) => ({ t: r.t, x: r.cands[r.pick] }));
-  const description = `Dalla crate “${c.nome}” di DJ Crates Manager`;
-  let url, note = '';
-  busy(`Creo la playlist su ${svc === 'spotify' ? 'Spotify' : 'YouTube'}…`);
+  busy('Creo la playlist su YouTube…');
+  let r;
   try {
-    if (svc === 'spotify') {
-      const pl = await sp('/me/playlists', { method: 'POST', body: JSON.stringify({ name: title, description, public: false }) });
-      const uris = chosen.map((r) => r.x.uri);
-      for (let i = 0; i < uris.length; i += 100) {
-        await sp(`/playlists/${pl.id}/items`, { method: 'POST', body: JSON.stringify({ uris: uris.slice(i, i + 100) }) });
-      }
-      url = (pl.external_urls && pl.external_urls.spotify) || 'https://open.spotify.com/playlist/' + pl.id;
-    } else {
-      const r = await api('ytPlaylist', { title, description, ids: chosen.map((r) => r.x.id) });
-      url = r.url;
-      if (r.added < r.total) note = `Aggiunti ${r.added} video su ${r.total}. ${r.error}`;
-    }
+    r = await api('ytPlaylist', { title, description: `Dalla crate “${c.nome}” di DJ Crates Manager`, ids: chosen.map((x) => x.x.id) });
   } finally { busy(false); }
   state.plName = '';
   // ricorda le versioni scelte (se non riesce, pazienza: la playlist c'è già)
-  const links = chosen.filter((r) => r.x.url !== r.t[svc]).map((r) => ({ track_id: r.t.track_id, [svc]: r.x.url }));
+  const links = chosen.filter((x) => x.x.url !== x.t.youtube).map((x) => ({ track_id: x.t.track_id, youtube: x.x.url }));
   if (links.length) api('saveLinks', { links }).then(setData).catch(() => {});
   $('#pl-body', m.el).innerHTML = `
-    <p><b>Playlist “${esc(title)}” creata</b> con ${chosen.length} pezzi.</p>
-    ${note ? `<p class="hint">${esc(note)}</p>` : ''}
-    <a class="btn primary big" id="pl-open" href="${esc(url)}" target="_blank" rel="noopener">Apri su ${svc === 'spotify' ? 'Spotify' : 'YouTube'}</a>`;
+    <p><b>Playlist “${esc(title)}” creata</b> con ${r.added} video.</p>
+    ${r.added < r.total ? `<p class="hint">Aggiunti ${r.added} video su ${r.total}. ${esc(r.error)}</p>` : ''}
+    <a class="btn primary big" id="pl-open" href="${esc(r.url)}" target="_blank" rel="noopener">Apri su YouTube</a>`;
 }
 
 // ------------------------------------------------------------ viste
@@ -1094,7 +954,7 @@ function renderCrate(id) {
       ${manual ? '<button class="btn small primary" id="add">+ Pezzi</button>' : ''}
       <button class="btn small danger" id="del" aria-label="Elimina crate">Elimina</button>
     </div>
-    <button class="btn pl-btn" id="pl">♫ Crea playlist su Spotify o YouTube</button>
+    <button class="btn pl-btn" id="pl">♫ Crea playlist YouTube</button>
     <div id="list"></div>`;
   $('#back').addEventListener('click', () => { location.hash = '#crates'; });
   $('#del').addEventListener('click', () => safe(async () => {
@@ -1106,7 +966,6 @@ function renderCrate(id) {
   if (manual) $('#add').addEventListener('click', () => openPicker(c));
   const plList = () => filterSort(crateTunes(c), '', (state.lists['crate:' + id] || {}).desc);
   $('#pl').addEventListener('click', () => openPlaylist(c, plList()));
-  if (state.autoPlaylist) { const svc = state.autoPlaylist; state.autoPlaylist = null; openPlaylist(c, plList(), svc); }
   mountList($('#list'), 'crate:' + id, () => crateTunes(c), {
     onRow: openTuneEditor,
     extra: (t) => crateBtn(t) + (manual ? '<button class="btn small x" data-act="rm" aria-label="Togli dalla crate">✕</button>' : ''),
@@ -1172,19 +1031,13 @@ function renderSettings() {
         <label class="f">APP_KEY</label>
         <input type="text" id="k" value="${esc(state.cfg.key || '')}" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="20 caratteri, da Proprietà script">
       </div>
-      <div>
-        <label class="f">Spotify Client ID (per le playlist, facoltativo)</label>
-        <input type="text" id="sid" value="${esc(state.cfg.spotifyId || '')}" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="32 caratteri, dalla Dashboard di Spotify">
-        <p class="hint">Redirect URI da inserire nell'app Spotify: <code>${esc(redirectUri())}</code>
-          ${localStorage.getItem(LS_SP) ? ' · <button class="btn small" id="sp-out">Scollega Spotify</button>' : ''}</p>
-      </div>
       <button class="btn primary big" id="save">Salva e collega</button>
       <button class="btn" id="reload" style="width:100%">Ricarica i dati dal foglio</button>
       <p class="hint">In archivio: ${d.discs.length} dischi, ${d.tunes.length} pezzi, ${d.crates.length} crate.
         I dati restano anche sul telefono, così le crate si consultano senza rete.</p>
     </div>`;
   $('#save').addEventListener('click', () => safe(async () => {
-    state.cfg = { url: $('#u').value.trim(), key: $('#k').value.trim(), spotifyId: $('#sid').value.trim() };
+    state.cfg = { url: $('#u').value.trim(), key: $('#k').value.trim() };
     localStorage.setItem(LS_CFG, JSON.stringify(state.cfg));
     busy('Collego…');
     setData(await api('all'));
@@ -1192,7 +1045,6 @@ function renderSettings() {
     toast('Collegato al foglio');
     renderSettings();
   }));
-  if ($('#sp-out')) $('#sp-out').addEventListener('click', () => { localStorage.removeItem(LS_SP); toast('Spotify scollegato'); renderSettings(); });
   $('#reload').addEventListener('click', () => safe(async () => {
     busy('Carico…');
     setData(await api('all'));
@@ -1228,11 +1080,7 @@ window.addEventListener('online', updateNet);
 window.addEventListener('offline', updateNet);
 
 updateNet();
-if (/[?&](code|error)=/.test(location.search)) {
-  // di ritorno dall'accesso a Spotify: riapre la crate e la sua playlist
-  spCallback().then((resume) => { if (resume) state.autoPlaylist = 'spotify'; route(); })
-    .catch((e) => { toast(e.message, true); route(); });
-} else route();
+route();
 
 // aggiorna i dati in background all'avvio (le viste mostrano subito la copia locale)
 if (state.cfg.url && navigator.onLine) {

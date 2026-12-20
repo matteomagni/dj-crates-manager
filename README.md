@@ -6,7 +6,7 @@ I dati stanno in un foglio Google, la web app si installa sul telefono Android.
 ```
 docs/           la web app (pubblicata con GitHub Pages)
 apps-script/    Code.gs, il "backend" da incollare nel foglio Google
-tests/e2e.js    test automatico con Google, Discogs e Deezer simulati
+tests/e2e.js    test automatico con Google, Discogs, Deezer e YouTube simulati
 ```
 
 ## 1. Token Discogs (2 minuti)
@@ -90,32 +90,27 @@ L'app prova a prenderli da Deezer (prima per codice a barre, poi per artista + t
 titoli che corrispondono). Spesso non ci sono, soprattutto per i vinili: il tap tempo è il metodo affidabile.
 Batti almeno 8 colpi; ÷2 e ×2 correggono se hai battuto a metà o al doppio.
 
-### Playlist su Spotify e YouTube
-In ogni crate, **♫ Crea playlist su Spotify o YouTube**: per ogni pezzo l'app cerca la versione del tuo disco
-e ti mostra cosa ha trovato prima di creare la playlist (privata, nell'ordine della crate).
+### Playlist su YouTube
+In ogni crate, **♫ Crea playlist YouTube**: per ogni pezzo l'app cerca la versione del tuo disco
+e ti mostra cosa ha trovato prima di creare la playlist (privata, nell'ordine della crate, sul tuo account YouTube).
 
 Come sceglie la versione:
 - titolo e artista devono corrispondere;
 - se sul disco c'è scritta una versione (`Extended Mix`, `Dub`, `12" Version`, `Larry Levan Mix`…) cerca quella;
 - se non c'è scritto niente preferisce le versioni lunghe (extended, 12", club, disco mix), ma accetta
   anche radio edit e 7"; scarta live, cover, karaoke e mix lunghi (album interi, DJ mix);
-- se Discogs conosce la durata del pezzo, vince il risultato con la durata più vicina (la prova più affidabile).
+- se Discogs conosce la durata del pezzo, vince il video con la durata più vicina (la prova più affidabile);
+- a parità, preferisce l'audio ufficiale (canali "… - Topic").
 
-Accanto a ogni pezzo puoi cambiare versione dal menu (★ = molto probabile, righe gialle = da controllare,
-▶ per ascoltare). La versione scelta resta nel foglio (colonne `spotify` e `youtube` di All Tunes) e viene
-riproposta la volta dopo; se cambi titolo o artista del pezzo il link si cancella.
+Accanto a ogni pezzo puoi cambiare video dal menu (★ = molto probabile, righe gialle = da controllare,
+▶ per ascoltare). Il video scelto resta nel foglio (colonna `youtube` di All Tunes) e viene riproposto
+la volta dopo; se cambi titolo o artista del pezzo il link si cancella.
 
-**Spotify** (una volta, 5 minuti; serve un account **Premium**, è una regola di Spotify per le app personali):
-1. Vai su developer.spotify.com → **Dashboard → Create app**.
-2. Nome a piacere; **Redirect URI**: `https://matteomagni.github.io/dj-crates-manager/` (la trovi anche
-   in Impostazioni nell'app); API: **Web API**. Salva.
-3. Copia il **Client ID** e incollalo in **Impostazioni** dell'app → Salva e collega.
-4. La prima volta che crei una playlist Spotify ti chiede l'accesso; poi resta collegato.
-
-**YouTube** (una volta, 3 minuti; usa l'account Google del foglio):
-1. Nell'editor di Apps Script, a sinistra **Servizi (+)** → **YouTube Data API v3** → **Aggiungi**.
-2. Scegli la funzione **`autorizzaYouTube`** in alto e premi **Esegui**, accetta i permessi.
-3. **Esegui il deployment → Gestisci deployment → matita → Versione: Nuova versione**.
+Da fare una volta (3 minuti):
+1. Aggiorna `Code.gs` come al solito (incolla e salva).
+2. Nell'editor di Apps Script, a sinistra **Servizi (+)** → **YouTube Data API v3** → **Aggiungi**.
+3. Scegli la funzione **`autorizzaYouTube`** in alto e premi **Esegui**, accetta i permessi.
+4. **Esegui il deployment → Gestisci deployment → matita → Versione: Nuova versione**.
 
 YouTube permette **100 ricerche al giorno** (una per pezzo) e circa 200 video aggiunti a playlist al giorno.
 I pezzi già cercati una volta non vengono più cercati, quindi dalla seconda playlist in poi costa poco.
