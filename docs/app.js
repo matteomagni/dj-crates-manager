@@ -748,7 +748,11 @@ function scoreCand(t, c) {
 // ---------- YouTube (tramite lo script, con l'account Google del foglio)
 
 const ytIdOf = (url) => (String(url || '').match(/(?:v=|youtu\.be\/)([\w-]{11})/) || [])[1] || '';
-const ytQuery = (t) => `${String(t.artista).split(/,|&/)[0].trim()} ${t.titolo}`;
+const qClean = (x) => String(x).replace(/[&'’"“”]/g, ' ').replace(/\s+/g, ' ').trim();
+/** Prima ricerca: artista principale e titolo completo (con la versione). */
+const ytQuery = (t) => qClean(`${String(t.artista).split(/,|&/)[0]} ${t.titolo}`);
+/** Seconda ricerca, se la prima non trova niente di buono: titolo senza parentesi e artista completo. */
+const ytQuery2 = (t) => qClean(`${baseTitle(t.titolo)} ${t.artista}`);
 
 /** Bottone "Playlist YouTube" di una crate: cerca le versioni, le fa controllare, crea la playlist. */
 /**
@@ -795,18 +799,34 @@ async function plSearch(m, c, list) {
       const info = await api('ytVideos', { ids: saved.map((r) => ytIdOf(r.t.youtube)) });
       saved.forEach((r, i) => { if (info[i]) r.cands = [info[i]]; else todo.push(r); });
     }
-    for (let i = 0; i < todo.length; i += 10) {
-      busy(`Cerco su YouTube… ${Math.min(i + 10, todo.length)}/${todo.length}`);
-      const chunk = todo.slice(i, i + 10);
-      const res = await api('ytSearch', { queries: chunk.map((r) => ytQuery(r.t)) });
-      chunk.forEach((r, j) => { r.cands = res[j].cands || []; r.err = res[j].error || ''; });
-      if (res.some((x) => x.error)) { toast(res.find((x) => x.error).error, true); todo.slice(i + 10).forEach((r) => { r.err = 'non cercato'; }); break; }
+    const search = async (list, query, what) => {
+      for (let i = 0; i < list.length; i += 10) {
+        busy(`${what}… ${Math.min(i + 10, list.length)}/${list.length}`);
+        const chunk = list.slice(i, i + 10);
+        const res = await api('ytSearch', { queries: chunk.map((r) => query(r.t)) });
+        chunk.forEach((r, j) => {
+          (res[j].cands || []).forEach((x) => { if (!r.cands.some((y) => y.id === x.id)) r.cands.push(x); });
+          r.err = res[j].error || '';
+        });
+        if (res.some((x) => x.error)) {
+          toast(res.find((x) => x.error).error, true);
+          list.slice(i + 10).forEach((r) => { r.err = 'non cercato'; });
+          return false;
+        }
+      }
+      return true;
+    };
+    if (await search(todo, ytQuery, 'Cerco su YouTube')) {
+      // dove non c'è niente di buono, una seconda ricerca più larga
+      const again = todo.filter((r) => !r.err && !r.cands.some((x) => scoreCand(r.t, x) >= GOOD) && ytQuery2(r.t) !== ytQuery(r.t));
+      if (again.length) await search(again, ytQuery2, 'Seconda ricerca');
     }
   } finally { busy(false); }
   rows.forEach((r) => {
     r.cands.forEach((x) => { x.score = scoreCand(r.t, x); });
     const s = ytIdOf(r.t.youtube);
     r.cands.sort((a, b) => (b.id === s) - (a.id === s) || b.score - a.score);
+    r.manual = false;
     r.saved = !!s && r.cands[0] && r.cands[0].id === s;
     r.pick = r.cands.length && (r.saved || r.cands[0].score >= GOOD) ? 0 : -1;
   });
@@ -832,9 +852,12 @@ function plReview(m, c, rows) {
             <span class="artist">${esc(r.t.artista)}${d ? ' · ' + fmtDur(d) : ''}</span></div>
           <div class="row">
             <select class="grow" aria-label="Versione per ${esc(r.t.titolo)}">${r.cands.map((x, k) => opt(x, k, r)).join('')}
-              <option value="-1" ${r.pick < 0 ? 'selected' : ''}>${r.cands.length ? '— non mettere —' : (r.err ? '— ' + esc(r.err) + ' —' : '— non trovato —')}</option></select>
+              <option value="-1" ${r.pick < 0 ? 'selected' : ''}>${r.cands.length ? '— non mettere —' : (r.err ? '— ' + esc(r.err) + ' —' : '— non trovato —')}</option>
+              <option value="-2">Incolla un link YouTube…</option></select>
             ${x ? `<a class="btn small" href="${esc(x.url)}" target="_blank" rel="noopener" aria-label="Ascolta">▶</a>` : ''}
-          </div>${r.saved && r.pick === 0 ? '<div class="r">scelta salvata l\'ultima volta</div>' : ''}</li>`;
+          </div>${r.pasting ? `<div class="row pl-paste"><input type="url" class="grow" placeholder="https://www.youtube.com/watch?v=…" aria-label="Link YouTube">
+              <button class="btn small" data-paste>Usa</button></div>` : ''}
+          ${r.manual && r.pick === 0 ? '<div class="r">scelto da te</div>' : r.saved && r.pick === 0 ? '<div class="r">scelta salvata l\'ultima volta</div>' : ''}</li>`;
       }).join('')}</ul>
       ${linked ? `<p class="hint">La crate è collegata a <a href="${esc(c.youtube_playlist)}" target="_blank" rel="noopener">questa playlist</a>:
           aggiungo i pezzi nuovi, tolgo quelli che non ci sono più (anche i video aggiunti a mano su YouTube) e rimetto l'ordine della crate.</p>
@@ -849,11 +872,29 @@ function plReview(m, c, rows) {
   body.onchange = (e) => {
     const li = e.target.closest('li[data-i]');
     if (!li || e.target.tagName !== 'SELECT') return;
-    rows[Number(li.dataset.i)].pick = Number(e.target.value);
+    const r = rows[Number(li.dataset.i)];
+    if (Number(e.target.value) === -2) r.pasting = true; else { r.pick = Number(e.target.value); r.pasting = false; }
     if ($('#pl-name', m.el)) state.plName = $('#pl-name', m.el).value;
     draw();
+    if (r.pasting) $('.pl-paste input', body.querySelector(`li[data-i="${li.dataset.i}"]`)).focus();
   };
   body.onclick = (e) => {
+    if (e.target.closest('[data-paste]')) {
+      const li = e.target.closest('li[data-i]');
+      const r = rows[Number(li.dataset.i)];
+      const id = ytIdOf($('.pl-paste input', li).value) || (($('.pl-paste input', li).value.match(/shorts\/([\w-]{11})/) || [])[1]);
+      if (!id) return toast('Non è un link di un video YouTube', true);
+      return safe(async () => {
+        busy('Leggo il video…');
+        let info;
+        try { info = (await api('ytVideos', { ids: [id] }))[0]; } finally { busy(false); }
+        if (!info) return toast('Video non trovato o privato', true);
+        info.score = scoreCand(r.t, info);
+        r.cands = [info, ...r.cands.filter((x) => x.id !== id)];
+        r.pick = 0; r.manual = true; r.pasting = false;
+        draw();
+      });
+    }
     if (e.target.id === 'pl-go') safe(() => plCreate(m, c, rows, ($('#pl-name', m.el) ? $('#pl-name', m.el).value.trim() : '') || c.nome));
   };
 }

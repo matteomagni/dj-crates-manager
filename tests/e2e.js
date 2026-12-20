@@ -108,7 +108,7 @@ const YouTube = {
   Search: { list(part, o) {
     ytLog.push('search:' + o.q);
     const q = o.q.toLowerCase();
-    const ids = q.includes('love train') ? ['v1lovetrain', 'v2lovetrain', 'v3lovetrain'] : q.includes('night fever') ? ['v5nightfeve', 'v9nightfeve', 'v4nightfeve'] : ['v6slowjamxx', 'v8slowjamxx', 'v7slowjamxx'];
+    const ids = q.includes('love train') ? ['v1lovetrain', 'v2lovetrain', 'v3lovetrain'] : q.includes('night fever') ? ['v5nightfeve', 'v9nightfeve', 'v4nightfeve'] : q.includes('(') ? ['v6slowjamxx'] : ['v6slowjamxx', 'v8slowjamxx', 'v7slowjamxx'];
     return { items: ids.map((id) => ({ id: { videoId: id } })) };
   } },
   Videos: { list(part, o) {
@@ -506,7 +506,8 @@ const server = http.createServer((req, res) => {
   await shot('15-playlist-da-aggiornare');
   await page.click('#pl');
   await page.waitForSelector('.modal .pl-rows');
-  check(ytLog.filter((x) => x.startsWith('search:')).length === 4, 'cerca solo il pezzo senza video');
+  const sLog = ytLog.filter((x) => x.startsWith('search:'));
+  check(sLog.length === 5 && sLog[3] === 'search:Sunshine Band Slow Jam (Long Version)' && sLog[4] === 'search:Slow Jam Sunshine Band The Groove', `cerca solo il pezzo senza video; la prima ricerca dà solo un mix di un'ora, la seconda (senza parentesi, artista completo) trova il pezzo: ${sLog.slice(3).join(' | ')}`);
   check((await page.textContent('#pl-go')) === 'Aggiorna playlist (3)' && !(await page.isVisible('#pl-name')), 'scheda di aggiornamento, senza nome da scegliere');
   const nBefore = ytLog.filter((x) => x.startsWith('playlist:')).length;
   await page.click('#pl-go');
@@ -518,6 +519,18 @@ const server = http.createServer((req, res) => {
   await page.click('.modal [data-a=cancel]');
   await page.waitForSelector('#pl-st:not([hidden])');
   check((await page.textContent('#pl-st')).includes('✓ sincronizzata'), 'dopo l\'aggiornamento la crate è di nuovo sincronizzata');
+  // un video che la ricerca non trova: si incolla il link
+  await page.click('#pl');
+  await page.waitForSelector('.modal .pl-rows');
+  const sjRow = page.locator('.modal .pl-rows li', { hasText: 'Slow Jam' });
+  await sjRow.locator('select').selectOption('-2');
+  await sjRow.locator('.pl-paste input').fill('https://www.youtube.com/watch?v=v9nightfeve&t=10s');
+  await sjRow.locator('[data-paste]').click();
+  await page.waitForFunction(() => !document.querySelector('.pl-paste'));
+  const pasted = await pick('Slow Jam');
+  check(pasted.sel.startsWith('DJ Ospite - Night Fever (Dub) [vinyl rip]') && (await sjRow.textContent()).includes('scelto da te'), `link incollato a mano: il video diventa la scelta del pezzo (${pasted.sel})`);
+  await shot('16-link-incollato');
+  await page.click('.modal [data-a=cancel]');
   {
     const before = ytLog.length;
     const cid = crRow[0];

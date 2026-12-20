@@ -497,7 +497,7 @@ function ytSearch_(req) {
   qs.forEach(function (q) {
     if (stop) return res.push({ error: stop });
     try {
-      var r = youtube_().Search.list('id', { q: String(q), type: 'video', maxResults: 8 });
+      var r = youtube_().Search.list('id', { q: String(q), type: 'video', maxResults: 15 });
       res.push({ ids: (r.items || []).map(function (x) { return x.id.videoId; }).filter(String) });
     } catch (e) {
       if (/YouTube non attivo/.test(String(e.message))) throw e;

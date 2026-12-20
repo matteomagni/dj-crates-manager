@@ -105,6 +105,10 @@ Come sceglie la versione:
   e quelli rimasterizzati; perdono i rip da vinile o cassetta e soprattutto le registrazioni col telefono.
   Nel menu accanto a ogni video vedi "audio ufficiale", "HD", "rip" o "audio scarso".
 
+Se la prima ricerca non trova niente di buono ne fa una seconda più larga (titolo senza parentesi, artista completo).
+Se il video giusto non salta fuori comunque, scegli **Incolla un link YouTube…** nel menu del pezzo e incolla il link:
+diventa la scelta del pezzo e resta salvato.
+
 Accanto a ogni pezzo puoi cambiare video dal menu (★ = molto probabile, righe gialle = da controllare,
 ▶ per ascoltare). Il video scelto resta nel foglio (colonna `youtube` di All Tunes) e viene riproposto
 la volta dopo; se cambi titolo o artista del pezzo il link si cancella.
