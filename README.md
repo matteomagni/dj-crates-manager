@@ -100,7 +100,10 @@ Come sceglie la versione:
 - se non c'è scritto niente preferisce le versioni lunghe (extended, 12", club, disco mix), ma accetta
   anche radio edit e 7"; scarta live, cover, karaoke e mix lunghi (album interi, DJ mix);
 - se Discogs conosce la durata del pezzo, vince il video con la durata più vicina (la prova più affidabile);
-- a parità, preferisce l'audio ufficiale (canali "… - Topic").
+- tra video con la versione giusta vince l'**audio migliore**: prima l'audio ufficiale delle etichette
+  (canali "… - Topic", quelli di YouTube Music), poi i canali ufficiali dell'artista o VEVO, gli upload in HD
+  e quelli rimasterizzati; perdono i rip da vinile o cassetta e soprattutto le registrazioni col telefono.
+  Nel menu accanto a ogni video vedi "audio ufficiale", "HD", "rip" o "audio scarso".
 
 Accanto a ogni pezzo puoi cambiare video dal menu (★ = molto probabile, righe gialle = da controllare,
 ▶ per ascoltare). Il video scelto resta nel foglio (colonna `youtube` di All Tunes) e viene riproposto

@@ -682,6 +682,26 @@ function tuneYear(t) {
  * se c'è (Dub, Larry Levan Mix…), altrimenti preferisce quella lunga (extended, 12");
  * radio edit e 7" vanno bene, live, cover, karaoke e mix lunghi no. Se Discogs dà la durata, vince il risultato con la durata più vicina.
  */
+/**
+ * Qualità dell'audio di un video: conta meno della versione giusta, ma tra due video
+ * equivalenti vince quello con l'audio migliore. label = cosa mostrare nella scheda.
+ */
+const artWords = (t) => words(String(t.artista).split(/,|&| feat\.? | ft\.? | and | vs\.? /i)[0]);
+function audioQuality(c, arts = []) {
+  const t = normT(c.title);
+  const ch = normT(c.channel);
+  let pts = 0;
+  const label = [];
+  if (c.art || / topic$/.test(ch)) { pts += 15; label.push('audio ufficiale'); }      // YouTube Music, dalle etichette
+  else if (/vevo$/.test(ch) || (arts.length && arts.every((w) => ch.includes(w)))) { pts += 5; label.push('canale ufficiale'); }
+  if (c.licensed) pts += 3;
+  if (c.hd === true) { pts += 4; label.push('HD'); } else if (c.hd === false) pts -= 4;
+  if (/\b(remaster(ed)?|hq|high quality|hd audio|320 ?kbps|lossless|flac|24 ?bit)\b/.test(t)) pts += 4;
+  if (/\b(vinyl rip|from vinyl|vinyl version|needle drop|cassette|tape rip|radio rip)\b/.test(t)) { pts -= 6; label.push('rip'); }
+  if (/\b(recorded|filmed|phone|iphone|camera|low quality|bad quality|audio only from)\b/.test(t)) { pts -= 15; label.push('audio scarso'); }
+  return { pts, label: label.join(', ') };
+}
+
 const GOOD = 35; // sotto questo punteggio il pezzo non entra da solo nella playlist
 function scoreCand(t, c) {
   const base = words(baseTitle(t.titolo));
@@ -690,7 +710,7 @@ function scoreCand(t, c) {
   if (!base.length) return -100;
   const hit = base.filter((w) => cTitle.includes(w)).length / base.length;
   let s = hit === 1 ? 40 : 60 * hit - 30;
-  const arts = words(String(t.artista).split(/,|&| feat\.? | ft\.? | and | vs\.? /i)[0]);
+  const arts = artWords(t);
   const aHit = arts.length ? arts.filter((w) => cAll.includes(w)).length / arts.length : 1;
   s += aHit >= 0.5 ? 25 : -25;
   // la versione scritta sul disco
@@ -720,7 +740,7 @@ function scoreCand(t, c) {
   }
   const y = tuneYear(t);
   if (y && c.year) { const d = Math.abs(Number(c.year) - y); s += d === 0 ? 8 : d <= 2 ? 4 : 0; }
-  if (c.channel && / - topic$/i.test(c.channel)) s += 10;  // audio ufficiale su YouTube
+  s += audioQuality(c, arts).pts;
   if (/official (music )?video|videoclip/i.test(c.title)) s -= 5; // spesso montato più corto
   return Math.round(s);
 }
@@ -796,7 +816,7 @@ async function plSearch(m, c, list) {
 function plReview(m, c, rows) {
   const linked = !!c.youtube_playlist;
   const opt = (x, i, r) => `<option value="${i}" ${r.pick === i ? 'selected' : ''}>${esc(
-    [x.title, x.channel, fmtDur(x.dur)].filter(Boolean).join(' · '))}${x.score >= GOOD + 30 ? ' ★' : ''}</option>`;
+    [x.title, x.channel, fmtDur(x.dur), audioQuality(x, artWords(r.t)).label].filter(Boolean).join(' · '))}${x.score >= GOOD + 30 ? ' ★' : ''}</option>`;
   const body = $('#pl-body', m.el);
   const draw = () => {
     const n = rows.filter((r) => r.pick >= 0).length;

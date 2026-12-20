@@ -476,6 +476,10 @@ function ytInfo_(ids) {
         id: v.id,
         title: v.snippet.title,
         channel: v.snippet.channelTitle,
+        // segnali di qualità dell'audio
+        hd: v.contentDetails.definition === 'hd',
+        licensed: !!v.contentDetails.licensedContent,
+        art: /^Provided to YouTube by /.test(String(v.snippet.description || '')), // audio ufficiale delle etichette
         year: String(v.snippet.publishedAt || '').slice(0, 4),
         dur: isoSecs_(v.contentDetails.duration),
         url: 'https://www.youtube.com/watch?v=' + v.id,
