@@ -183,3 +183,6 @@ button.chip { border: 1px solid var(--line); cursor: pointer; padding: 4px 10px;
 .pl-rows a.btn { text-decoration: none; color: var(--text); }
 a.btn { text-decoration: none; }
 .pl-rows .pos { color: var(--accent); font-weight: 700; }
+.pl-btn.stale { border-color: #e8c547; }
+.pl-st { margin: -4px 0 10px; font-size: 13px; color: var(--muted); }
+.pl-st a { color: var(--text); }
