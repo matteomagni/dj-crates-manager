@@ -135,6 +135,31 @@ function filterSort(list, q, desc) {
   return out;
 }
 
+/**
+ * Chips dei generi sopra una lista: toccandoli restano i pezzi con almeno uno dei generi scelti.
+ * Restituisce la funzione che dà la lista filtrata; onChange ridisegna la lista.
+ */
+function genreFilter(root, key, getList, onChange) {
+  const sets = state.genreSel || (state.genreSel = {});
+  const gsel = sets[key] || (sets[key] = new Set());
+  const genres = () => [...new Set(getList().flatMap((t) => splitG(t.generi)))].sort((a, b) => a.localeCompare(b));
+  [...gsel].forEach((g) => { if (!genres().includes(g)) gsel.delete(g); });
+  const draw = () => {
+    root.innerHTML = (gsel.size ? '<button class="chip gf clear" data-g="">✕ tutti</button>' : '')
+      + genres().map((g) => `<button class="chip gf ${gsel.has(g) ? 'on' : ''}" data-g="${esc(g)}">${esc(g)}</button>`).join('');
+  };
+  draw();
+  root.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-g]');
+    if (!b) return;
+    const g = b.dataset.g;
+    if (!g) gsel.clear(); else if (gsel.has(g)) gsel.delete(g); else gsel.add(g);
+    draw();
+    onChange();
+  });
+  return () => (gsel.size ? getList().filter((t) => splitG(t.generi).some((g) => gsel.has(g))) : getList());
+}
+
 function tags(generi) {
   return splitG(generi).map((g) => `<span class="tag">${esc(g)}</span>`).join('');
 }
@@ -1115,8 +1140,9 @@ function renderTunes() {
   setTitle('All Tunes');
   const v = $('#view');
   const again = () => renderTunes();
-  v.innerHTML = '<div id="list"></div>';
-  pieceList($('#list'), 'all', () => state.data.tunes, {
+  v.innerHTML = '<div class="g-filter" id="gf"></div><div id="list"></div>';
+  const tunes = genreFilter($('#gf'), 'all', () => state.data.tunes, again);
+  pieceList($('#list'), 'all', tunes, {
     extra: crateBtn,
     onExtra: (tid) => openAddToCrate([tid], again),
     onRow: openTuneEditor,
@@ -1240,6 +1266,7 @@ function renderCrate(id) {
     </div>
     <button class="btn pl-btn" id="pl"></button>
     <p class="pl-st" id="pl-st" hidden></p>
+    <div class="g-filter" id="gf"></div>
     <div id="list"></div>`;
   $('#back').addEventListener('click', () => { location.hash = '#crates'; });
   $('#del').addEventListener('click', () => safe(async () => {
@@ -1262,7 +1289,8 @@ function renderCrate(id) {
   }
   $('#pl').addEventListener('click', () => openPlaylist(c, plList(), () => renderCrate(id)));
   const again = () => renderCrate(id);
-  pieceList($('#list'), 'crate:' + id, () => crateTunes(c), {
+  const shown = genreFilter($('#gf'), 'crate:' + id, () => crateTunes(c), again);
+  pieceList($('#list'), 'crate:' + id, shown, {
     onRow: openTuneEditor,
     extra: (t) => crateBtn(t) + (manual ? '<button class="btn small x" data-act="rm" aria-label="Togli dalla crate">✕</button>' : ''),
     onExtra: (tid, act) => {

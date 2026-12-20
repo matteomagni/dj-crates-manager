@@ -59,6 +59,9 @@ Ogni modifica pubblicata in `docs/` sul branch master aggiorna l'app.
   Tocca un pezzo per modificarlo, eliminarlo, metterlo in crate manuali o riaprire il suo disco.
   - **+** accanto a ogni pezzo: lo metti in una o più crate manuali, o in una crate nuova creata al volo.
     Se il pezzo è già in qualche crate il bottone mostra quante (es. ✓2); togli la spunta per toglierlo.
+  - **Chips dei generi** sopra la lista: toccane uno o più per vedere solo i pezzi con almeno uno di quei generi
+    (si combina con la ricerca e con "Tutti" della selezione); **✕ tutti** toglie il filtro.
+    Ci sono anche nella pagina di ogni crate, con i soli generi dei suoi pezzi.
 - **Crates**:
   - *dinamica*: tutti i pezzi con almeno uno dei generi indicati, anche quelli aggiunti in futuro;
   - *manuale*: aggiungi i pezzi uno a uno con "+ Pezzi".

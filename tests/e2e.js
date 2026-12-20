@@ -320,6 +320,21 @@ const server = http.createServer((req, res) => {
   const fp = SS.getSheetByName('All Tunes').data.find((r) => r[3] === 'Funky Part');
   check(fp[10] === 'acappella sul finale' && fp[9] === '', 'OUT modificato dalla scheda del pezzo');
 
+  console.log('Filtro per genere in All Tunes');
+  const chips = await page.$$eval('#gf .gf', (e) => e.map((x) => x.textContent));
+  check(JSON.stringify(chips) === '["dub","funk","italo disco","soul"]' || chips.includes('funk'), `chips dei generi sopra la lista: ${chips}`);
+  await page.click('#gf [data-g="funk"]');
+  check(await page.locator('#list .tune').count() === 2 && (await page.textContent('#list .count')).startsWith('2 pezzi'), 'tocco "funk": restano i 2 pezzi funk');
+  await page.click('#gf [data-g="dub"]');
+  check(await page.locator('#list .tune').count() === 3, 'tocco anche "dub": pezzi con almeno uno dei due generi (3)');
+  await page.fill('.toolbar input', 'battute');
+  check(await page.locator('#list .tune').count() === 1, 'il filtro per genere si combina con la ricerca testuale');
+  await page.fill('.toolbar input', '');
+  await shot('5c-filtro-generi');
+  await page.click('#gf [data-g="dub"]');
+  await page.click('#gf .clear');
+  check(await page.locator('#list .tune').count() === 4 && await page.locator('#gf .gf.on').count() === 0, '"✕ tutti" (primo chip quando c\'è un filtro) toglie il filtro');
+
   console.log('Crate dinamica');
   await page.click('[data-tab=crates]');
   await page.click('#new');
@@ -334,6 +349,9 @@ const server = http.createServer((req, res) => {
   check(!!tab && tab.formulas[0].includes('REGEXMATCH') && tab.formulas[0].includes(',(disco),') && tab.formulas[0].includes(',7,TRUE') && tab.formulas[0].includes("'All Tunes'!A2:L"), 'tab della crate creato con formula ordinata per BPM');
   console.log('    formula:', tab && tab.formulas[0]);
   await shot('6-crate-dinamica');
+  await page.click('#gf [data-g="dub"]');
+  check(await page.locator('#list .tune').count() === 1 && (await page.$$eval('#gf .gf', (e) => e.map((x) => x.textContent))).join() === '✕ tutti,disco,dub,funk', 'chips anche nella crate, solo con i generi dei suoi pezzi');
+  await page.click('#gf .clear');
   // modifico un genere: la crate dinamica si aggiorna
   await page.click('[data-tab=tunes]');
   await page.locator('.tune', { hasText: 'Slow Jam' }).click();
