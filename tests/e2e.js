@@ -206,7 +206,9 @@ const server = http.createServer((req, res) => {
   const page = await context.newPage();
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
-  page.on('dialog', (d) => d.accept());
+  let dismissNext = false; // per provare "Annulla" nelle conferme
+  const lastDialogs = [];
+  page.on('dialog', (d) => { lastDialogs.push(d.message()); if (dismissNext) { dismissNext = false; d.dismiss(); } else d.accept(); });
   await page.route('https://script.google.com/**', (route) => {
     const out = ctx.doPost({ postData: { contents: route.request().postData() } });
     route.fulfill({ status: 200, contentType: 'application/json', headers: { 'Access-Control-Allow-Origin': '*' }, body: out.text });
@@ -426,15 +428,33 @@ const server = http.createServer((req, res) => {
   await page.waitForFunction(() => !document.querySelector('.modal'));
   check(JSON.stringify(crateOf('Peak time')) === '["Slow Jam"]', 'togliendo la spunta il pezzo esce dalla crate');
 
-  console.log('Selezione multipla');
-  await page.click('#sel-on');
+  console.log('Selezione multipla (pressione lunga)');
+  const rowOf = (t, scope = '#list') => page.locator(`${scope} .tune`).filter({ has: page.locator('.title', { hasText: t }) });
+  const longPress = async (loc) => {
+    const b = await loc.boundingBox();
+    await page.mouse.move(b.x + b.width * 0.3, b.y + b.height / 2);
+    await page.mouse.down(); await page.waitForTimeout(700); await page.mouse.up();
+    await page.waitForTimeout(450); // il click "fantasma" dopo la pressione lunga viene scartato per 400 ms
+  };
+  const swipeLeft = async (loc, dist = 220) => {
+    const b = await loc.boundingBox();
+    const x = b.x + b.width * 0.7, y = b.y + b.height / 2;
+    await page.mouse.move(x, y); await page.mouse.down();
+    await page.mouse.move(x - dist, y + 4, { steps: 12 }); await page.mouse.up();
+    await page.waitForTimeout(450);
+  };
+  check((await page.textContent('#list .count')).includes('tieni premuto'), 'la lista spiega i gesti');
+  await longPress(rowOf('Slow Jam'));
+  await page.waitForSelector('[data-sa=add]');
+  check(!(await page.isVisible('.modal')) && (await page.textContent('[data-sa=add]')) === 'Aggiungi a crate (1)', 'pressione lunga: parte la selezione con il pezzo premuto (senza aprirne la scheda)');
+  check((await page.textContent('[data-sa=del]')) === 'Elimina (1)', 'dopo la selezione si può anche eliminare');
   await page.click('#sel-all');
-  check((await page.textContent('#sel-add')) === 'Aggiungi a crate (3)', '"Tutti" seleziona tutti i pezzi visibili');
+  check((await page.textContent('[data-sa=add]')) === 'Aggiungi a crate (3)', '"Tutti" seleziona tutti i pezzi visibili');
   await page.locator('#list .tune .title', { hasText: 'Night Fever' }).click();
-  check((await page.textContent('#sel-add')) === 'Aggiungi a crate (2)', 'toccando un pezzo lo si toglie dalla selezione');
+  check((await page.textContent('[data-sa=add]')) === 'Aggiungi a crate (2)', 'toccando un pezzo lo si toglie dalla selezione');
   await page.locator('#list .tune .title', { hasText: 'Night Fever' }).click();
   await shot('11-selezione-multipla');
-  await page.click('#sel-add');
+  await page.click('[data-sa=add]');
   await page.waitForSelector('.modal .pick-c');
   check((await page.locator('.modal .pick-c li', { hasText: 'Peak time' }).textContent()).includes('1 già dentro'), 'la scheda dice quanti pezzi sono già nella crate');
   await page.locator('.modal .pick-c label', { hasText: 'Peak time' }).click();
@@ -443,7 +463,7 @@ const server = http.createServer((req, res) => {
   await page.waitForFunction(() => !document.querySelector('.modal'));
   check(crateOf('Peak time').length === 3 && crateOf('Tutto').length === 3, 'più pezzi aggiunti in un colpo a una crate esistente e a una nuova');
   check(SS.getSheetByName('Crate manuali').data.length === 7, 'nessun doppione nelle crate manuali');
-  check(!(await page.isVisible('#sel-add')), 'dopo il salvataggio la selezione multipla si chiude');
+  check(!(await page.isVisible('[data-sa=add]')), 'dopo il salvataggio la selezione multipla si chiude');
 
   console.log('Playlist su YouTube');
   await page.click('[data-tab=crates]');
@@ -548,6 +568,55 @@ const server = http.createServer((req, res) => {
     c3.setup();
     const r = call(c3, 'k', 'ytSearch', { queries: ['x'] });
     check(!r.ok && r.error.includes('YouTube Data API v3'), 'senza il servizio YouTube nello script: messaggio che spiega cosa fare');
+  }
+
+  console.log('Swipe a sinistra = elimina');
+  {
+    const tunesN = () => SS.getSheetByName('All Tunes').data.length - 1;
+    await page.click('[data-tab=crates]');
+    await page.locator('.crates li', { hasText: 'Tutto' }).click();
+    await page.waitForSelector('#list .tune');
+    await swipeLeft(rowOf('Love Train'), 40);
+    check(crateOf('Tutto').length === 3 && !(await page.isVisible('.modal')), 'uno swipe corto non fa nulla');
+    await swipeLeft(rowOf('Love Train'));
+    await page.waitForFunction(() => document.querySelectorAll('#list .tune').length === 2);
+    check(lastDialogs.slice(-1)[0].includes('Togliere') && lastDialogs.slice(-1)[0].includes('Resta in All Tunes'), 'in una crate manuale lo swipe chiede conferma per togliere il pezzo dalla crate');
+    check(crateOf('Tutto').length === 2 && tunesN() === 3, 'pezzo tolto dalla crate ma ancora in All Tunes');
+    await longPress(rowOf('Night Fever'));
+    await page.waitForSelector('[data-sa=del]');
+    await rowOf('Slow Jam').locator('.title').click();
+    check((await page.textContent('[data-sa=del]')) === 'Togli dalla crate (2)', 'in una crate la selezione offre "Togli dalla crate"');
+    await page.click('[data-sa=del]');
+    await page.waitForFunction(() => !document.querySelector('#list .tune'));
+    check(crateOf('Tutto').length === 0 && tunesN() === 3, 'più pezzi tolti dalla crate in un colpo');
+
+    await page.click('[data-tab=crates]');
+    await page.waitForSelector('.crates li');
+    await longPress(page.locator('.crates li', { hasText: 'Tutto' }));
+    await page.waitForSelector('#sel-del');
+    check(await page.evaluate(() => location.hash) === '#crates', 'pressione lunga su una crate: selezione, non apertura');
+    await page.locator('.crates li', { hasText: 'Peak time' }).click();
+    check((await page.textContent('#sel-del')) === 'Elimina (2)', 'selezione multipla delle crate');
+    await shot('17-selezione-crate');
+    await page.click('#sel-del');
+    await page.waitForFunction(() => document.querySelectorAll('.crates li').length === 1);
+    check(!SS.getSheetByName('Crates').data.some((r) => r[1] === 'Tutto' || r[1] === 'Peak time') && tunesN() === 3, 'crate selezionate eliminate, i pezzi restano');
+
+    await page.click('[data-tab=tunes]');
+    await page.waitForSelector('#list .tune');
+    dismissNext = true;
+    await swipeLeft(rowOf('Slow Jam'));
+    await page.waitForTimeout(200);
+    check(tunesN() === 3 && await rowOf('Slow Jam').count() === 1, 'swipe con "Annulla" nella conferma: il pezzo resta');
+    await swipeLeft(rowOf('Slow Jam'));
+    await page.waitForFunction(() => document.querySelectorAll('#list .tune').length === 2);
+    check(tunesN() === 2 && lastDialogs.slice(-1)[0].includes('Eliminare “Slow Jam'), 'in All Tunes lo swipe elimina il pezzo, dopo conferma');
+    await longPress(rowOf('Love Train'));
+    await page.waitForSelector('[data-sa=del]');
+    await page.click('#sel-all');
+    await page.click('[data-sa=del]');
+    await page.waitForFunction(() => !document.querySelector('#list .tune'));
+    check(tunesN() === 0 && lastDialogs.slice(-1)[0].includes('Eliminare 2 pezzi'), 'selezione multipla → Elimina: pezzi eliminati da All Tunes');
   }
 
   check(errors.length === 0, 'nessun errore JavaScript' + (errors.length ? ': ' + errors.join(' | ') : ''));
