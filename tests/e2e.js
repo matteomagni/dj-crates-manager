@@ -348,6 +348,53 @@ const server = http.createServer((req, res) => {
   await page.waitForFunction(() => location.hash === '#crates');
   check(!book.sheets.find((s) => s.name === 'Crate · Warm up'), 'eliminando la crate sparisce anche il suo tab');
 
+  console.log('Aggiungi a crate dalla lista');
+  const crateOf = (nome) => {
+    const c = SS.getSheetByName('Crates').data.find((r) => r[1] === nome);
+    const tunes = SS.getSheetByName('All Tunes').data;
+    const title = (id) => (tunes.find((r) => r[0] === id) || [])[3];
+    return c ? SS.getSheetByName('Crate manuali').data.filter((r) => r[0] === c[0]).map((r) => title(r[1])).sort() : null;
+  };
+  const rowBtn = (t) => page.locator('#list .tune').filter({ has: page.locator('.title', { hasText: t }) }).locator('[data-act=crate]');
+  await page.click('[data-tab=tunes]');
+  await rowBtn('Love Train').click();
+  await page.waitForSelector('.modal #nc');
+  await page.fill('.modal #nc', 'Peak time');
+  await shot('10-aggiungi-a-crate');
+  await page.click('.modal [data-a=ok]');
+  await page.waitForFunction(() => !document.querySelector('.modal'));
+  check(JSON.stringify(crateOf('Peak time')) === '["Love Train (Extended Mix)"]', 'nuova crate creata dal "+" di un pezzo, con dentro il pezzo');
+  check((await rowBtn('Love Train').textContent()) === '✓1', 'il bottone mostra in quante crate è il pezzo');
+  await rowBtn('Slow Jam').click();
+  await page.locator('.modal .pick-c label', { hasText: 'Peak time' }).click();
+  await page.click('.modal [data-a=ok]');
+  await page.waitForFunction(() => !document.querySelector('.modal'));
+  check(crateOf('Peak time').length === 2, 'pezzo aggiunto a una crate esistente');
+  await rowBtn('Love Train').click();
+  await page.locator('.modal .pick-c label', { hasText: 'Peak time' }).click();
+  await page.click('.modal [data-a=ok]');
+  await page.waitForFunction(() => !document.querySelector('.modal'));
+  check(JSON.stringify(crateOf('Peak time')) === '["Slow Jam"]', 'togliendo la spunta il pezzo esce dalla crate');
+
+  console.log('Selezione multipla');
+  await page.click('#sel-on');
+  await page.click('#sel-all');
+  check((await page.textContent('#sel-add')) === 'Aggiungi a crate (3)', '"Tutti" seleziona tutti i pezzi visibili');
+  await page.locator('#list .tune .title', { hasText: 'Night Fever' }).click();
+  check((await page.textContent('#sel-add')) === 'Aggiungi a crate (2)', 'toccando un pezzo lo si toglie dalla selezione');
+  await page.locator('#list .tune .title', { hasText: 'Night Fever' }).click();
+  await shot('11-selezione-multipla');
+  await page.click('#sel-add');
+  await page.waitForSelector('.modal .pick-c');
+  check((await page.locator('.modal .pick-c li', { hasText: 'Peak time' }).textContent()).includes('1 già dentro'), 'la scheda dice quanti pezzi sono già nella crate');
+  await page.locator('.modal .pick-c label', { hasText: 'Peak time' }).click();
+  await page.fill('.modal #nc', 'Tutto');
+  await page.click('.modal [data-a=ok]');
+  await page.waitForFunction(() => !document.querySelector('.modal'));
+  check(crateOf('Peak time').length === 3 && crateOf('Tutto').length === 3, 'più pezzi aggiunti in un colpo a una crate esistente e a una nuova');
+  check(SS.getSheetByName('Crate manuali').data.length === 7, 'nessun doppione nelle crate manuali');
+  check(!(await page.isVisible('#sel-add')), 'dopo il salvataggio la selezione multipla si chiude');
+
   check(errors.length === 0, 'nessun errore JavaScript' + (errors.length ? ': ' + errors.join(' | ') : ''));
   check(!fetchLog.some((u) => u.includes('/track/999')), 'Deezer: un risultato di ricerca con titolo diverso non viene usato');
   console.log('Tab del foglio:', book.sheets.map((s) => s.name).join(', '));

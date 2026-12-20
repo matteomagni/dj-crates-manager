@@ -565,14 +565,121 @@ function openTuneEditor(id) {
   }));
 }
 
+// ------------------------------------------------------------ aggiungere pezzi alle crate
+
+/** Crate manuali che contengono il pezzo. */
+const tuneCrateIds = (id) => new Set(state.data.manual.filter((m) => m.track_id === id).map((m) => m.crate_id));
+
+/** Bottone accanto a ogni pezzo: "+" o quante crate manuali lo contengono. */
+function crateBtn(t) {
+  const n = tuneCrateIds(t.track_id).size;
+  return `<button class="btn small add-c ${n ? 'in' : ''}" data-act="crate" aria-label="Aggiungi a una crate">${n ? '✓' + n : '+'}</button>`;
+}
+
+/**
+ * Mette uno o più pezzi in una o più crate manuali, o in una crate nuova.
+ * Con un solo pezzo, togliere la spunta lo toglie dalla crate.
+ */
+function openAddToCrate(ids, after) {
+  const single = ids.length === 1;
+  const t = single ? state.data.tunes.find((x) => x.track_id === ids[0]) : null;
+  if (single && !t) return;
+  const manual = state.data.crates.filter((c) => c.tipo === 'manuale');
+  const dyn = state.data.crates.filter((c) => c.tipo === 'dinamica');
+  const inside = (c) => {
+    const s = new Set(state.data.manual.filter((m) => m.crate_id === c.crate_id).map((m) => m.track_id));
+    return ids.filter((id) => s.has(id)).length;
+  };
+  const had = new Map(manual.map((c) => [c.crate_id, inside(c)]));
+  const m = modal(`
+    <h2>Aggiungi a crate</h2>
+    <p class="hint">${single ? `<b>${esc(t.titolo)}</b> – ${esc(t.artista)}` : `<b>${ids.length} pezzi</b> selezionati`}</p>
+    ${manual.length ? `<ul class="pick-c">${manual.map((c) => {
+      const n = had.get(c.crate_id);
+      const all = n === ids.length;
+      return `<li><label><input type="checkbox" value="${esc(c.crate_id)}" ${all ? 'checked' : ''} ${all && !single ? 'disabled' : ''}>
+        <span class="grow">${esc(c.nome)}${!single && n ? `<br><span class="r">${all ? 'già tutti dentro' : n + ' già dentro'}</span>` : ''}</span>
+        <span class="r">${crateTunes(c).length}</span></label></li>`;
+    }).join('')}</ul>`
+      : '<p class="hint">Non hai ancora crate manuali: creane una qui sotto.</p>'}
+    <label class="f">Nuova crate</label>
+    <input type="text" id="nc" placeholder="Nome, es. Warm up">
+    ${dyn.length ? `<p class="hint">Le crate dinamiche (${dyn.map((c) => esc(c.nome)).join(', ')}) si riempiono da sole con i generi: per metterci un pezzo, aggiungi il genere nella sua scheda.</p>` : ''}
+    <div class="actions"><button class="btn" data-a="cancel">Annulla</button>
+      <button class="btn primary" data-a="ok">Salva</button></div>`);
+  m.el.addEventListener('click', (e) => safe(async () => {
+    const a = e.target.closest('[data-a]')?.dataset.a;
+    if (a === 'cancel') return m.close();
+    if (a !== 'ok') return;
+    const checked = new Set($$('.pick-c input:checked:not(:disabled)', m.el).map((c) => c.value));
+    const add = manual.filter((c) => checked.has(c.crate_id) && had.get(c.crate_id) < ids.length);
+    const rm = single ? manual.filter((c) => !checked.has(c.crate_id) && had.get(c.crate_id)) : [];
+    const nome = $('#nc', m.el).value.trim();
+    if (!add.length && !rm.length && !nome) return m.close();
+    for (const c of add) await write('addToCrate', { crate_id: c.crate_id, track_ids: ids }, `Aggiungo a “${c.nome}”…`);
+    for (const c of rm) await write('removeFromCrate', { crate_id: c.crate_id, track_id: ids[0] }, `Tolgo da “${c.nome}”…`);
+    if (nome) await write('createCrate', { nome, tipo: 'manuale', track_ids: ids }, 'Creo la crate…');
+    m.close();
+    const names = [...add.map((c) => c.nome), ...(nome ? [nome] : [])];
+    const what = single ? 'Aggiunto' : `${ids.length} pezzi aggiunti`;
+    toast(names.length ? `${what} a ${names.join(', ')}` : 'Crate aggiornate');
+    if (after) after();
+  }));
+  $('#nc', m.el).addEventListener('keydown', (e) => { if (e.key === 'Enter') $('[data-a=ok]', m.el).click(); });
+}
+
 // ------------------------------------------------------------ viste
 
 function renderTunes() {
   setTitle('All Tunes');
-  mountList($('#view'), 'all', () => state.data.tunes, {
-    onRow: openTuneEditor,
+  const v = $('#view');
+  const sel = state.tunesSel; // null = selezione multipla spenta, altrimenti Set di track_id
+  v.innerHTML = `
+    <div class="row sel-head">
+      ${sel ? `<button class="btn small" id="sel-all">Tutti</button>
+        <span class="hint grow" id="sel-n"></span>
+        <button class="btn small" id="sel-off">Fine</button>`
+      : `<span class="grow"></span><button class="btn small" id="sel-on">☑ Seleziona</button>`}
+    </div>
+    <div id="list"></div>
+    ${sel ? '<div class="sel-bar"><button class="btn primary big" id="sel-add" disabled>Aggiungi a crate</button></div>' : ''}`;
+  const done = () => { state.tunesSel = null; renderTunes(); };
+  if (!sel) {
+    $('#sel-on').addEventListener('click', () => { state.tunesSel = new Set(); renderTunes(); });
+    const redraw = mountList($('#list'), 'all', () => state.data.tunes, {
+      extra: crateBtn,
+      onExtra: (tid) => openAddToCrate([tid], redraw),
+      onRow: openTuneEditor,
+      emptyMsg: 'Ancora nessun pezzo: aggiungi il primo disco dalla scheda Aggiungi',
+    });
+    return;
+  }
+  const upd = () => {
+    $('#sel-n').textContent = sel.size ? `${sel.size} selezionati` : 'Tocca i pezzi da scegliere';
+    $('#sel-add').disabled = !sel.size;
+    $('#sel-add').textContent = `Aggiungi a crate (${sel.size})`;
+  };
+  const toggle = (tid, on) => { if (on) sel.add(tid); else sel.delete(tid); upd(); };
+  const redraw = mountList($('#list'), 'all', () => state.data.tunes, {
+    extra: (t) => `<input type="checkbox" data-act="pick" ${sel.has(t.track_id) ? 'checked' : ''} aria-label="Scegli">`,
+    onRow: (tid) => {
+      const cb = $(`.tune[data-id="${CSS.escape(tid)}"] input`, v);
+      cb.checked = !cb.checked;
+      toggle(tid, cb.checked);
+    },
+    onExtra: (tid, act, cb) => toggle(tid, cb.checked),
     emptyMsg: 'Ancora nessun pezzo: aggiungi il primo disco dalla scheda Aggiungi',
   });
+  $('#sel-all').addEventListener('click', () => {
+    const st = state.lists.all;
+    const shown = filterSort(state.data.tunes, st.q, st.desc).map((t) => t.track_id);
+    const allOn = shown.length && shown.every((id) => sel.has(id));
+    shown.forEach((id) => (allOn ? sel.delete(id) : sel.add(id)));
+    redraw(); upd();
+  });
+  $('#sel-off').addEventListener('click', done);
+  $('#sel-add').addEventListener('click', () => openAddToCrate([...sel], done));
+  upd();
 }
 
 function renderCrates() {
@@ -657,11 +764,14 @@ function renderCrate(id) {
   if (manual) $('#add').addEventListener('click', () => openPicker(c));
   mountList($('#list'), 'crate:' + id, () => crateTunes(c), {
     onRow: openTuneEditor,
-    extra: manual ? () => '<button class="btn small x" data-act="rm" aria-label="Togli dalla crate">✕</button>' : null,
-    onExtra: (tid) => safe(async () => {
-      await write('removeFromCrate', { crate_id: id, track_id: tid }, 'Tolgo…');
-      renderCrate(id);
-    }),
+    extra: (t) => crateBtn(t) + (manual ? '<button class="btn small x" data-act="rm" aria-label="Togli dalla crate">✕</button>' : ''),
+    onExtra: (tid, act) => {
+      if (act === 'crate') return openAddToCrate([tid], () => renderCrate(id));
+      safe(async () => {
+        await write('removeFromCrate', { crate_id: id, track_id: tid }, 'Tolgo…');
+        renderCrate(id);
+      });
+    },
     emptyMsg: manual ? 'Crate vuota: tocca “+ Pezzi” per aggiungerne' : 'Nessun pezzo con questi generi',
   });
 }
@@ -747,6 +857,7 @@ function route() {
   const tab = view === 'crate' ? 'crates' : view;
   $$('.tabs a').forEach((a) => a.classList.toggle('on', a.dataset.tab === tab));
   window.scrollTo(0, 0);
+  if (view !== 'tunes') state.tunesSel = null; // uscendo da All Tunes la selezione multipla si spegne
   if (view === 'tunes') renderTunes();
   else if (view === 'crates') renderCrates();
   else if (view === 'crate') renderCrate(decodeURIComponent(arg || ''));
