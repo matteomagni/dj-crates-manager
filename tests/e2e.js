@@ -17,7 +17,12 @@ class Range {
   setValues(v) { v.forEach((row, i) => row.forEach((x, j) => this.sh.set(this.r + i, this.c + j, x))); return this; }
   setFormula(f) { this.sh.formulas.push(f); this.sh.set(this.r, this.c, f); return this; }
   setNumberFormat() { return this; } setFontWeight() { return this; }
-  getValues() { return this.sh.data.map((r) => this.sh.pad(r)); }
+  getValues() {
+    const all = this.sh.data.map((r) => this.sh.pad(r));
+    if (this.nr == null) return all; // getDataRange
+    return Array.from({ length: this.nr }, (_, i) =>
+      Array.from({ length: this.nc }, (_, j) => ((all[this.r - 1 + i] || [])[this.c - 1 + j] ?? '')));
+  }
 }
 class Sheet {
   constructor(name) { this.name = name; this.data = []; this.formulas = []; }
@@ -122,6 +127,7 @@ console.log('Foglio di una versione precedente');
   const tun = ss2.getSheetByName('All Tunes').data;
   check(r.ok && JSON.stringify(tun[0].slice(9)) === '["in","out"]', 'colonne IN e OUT aggiunte in fondo ad All Tunes');
   check(tun[1][3] === 'Vecchio pezzo' && tun[1][6] === 120, 'i pezzi esistenti restano intatti');
+  check(tun[1][5] === 'disco' && ss2.getSheetByName('Crates').data[1][3] === 'disco', 'generi esistenti convertiti in minuscolo (pezzi e regole delle crate)');
   const f = ss2.getSheetByName('Crate · Old').formulas.slice(-1)[0] || '';
   check(f.includes("'All Tunes'!A2:K") && ss2.getSheetByName('Crate · Old').data[0].length === 11, 'formule dei tab crate aggiornate alle nuove colonne');
   const u = call(c2, 'k', 'updateTune', { tune: { track_id: 't1', titolo: 'Vecchio pezzo', artista: 'Artista', generi: 'Disco', bpm: '120', in: 'cassa sola', out: 'loop' } });
@@ -192,7 +198,7 @@ const server = http.createServer((req, res) => {
   const bpm1 = await page.inputValue('.card[data-i="1"] [data-k=bpm]');
   check(bpm0 === '122', `BPM da Deezer per A1 (match "Love Train (Extended Mix)" ~ "Love Train"): ${bpm0}`);
   check(bpm1 === '', 'A2: Deezer dà bpm 0 → campo vuoto');
-  check(await page.inputValue('.card[data-i="0"] [data-k=generi]') === 'Disco, Funk', 'generi proposti dagli stili Discogs');
+  check(await page.inputValue('.card[data-i="0"] [data-k=generi]') === 'disco, funk', 'generi proposti dagli stili Discogs, in minuscolo');
   // tap tempo su A2: 120 BPM = un tocco ogni 500 ms
   await page.click('.card[data-i="1"] [data-tap]');
   for (let i = 0; i < 9; i++) { await page.locator('#tb').dispatchEvent('pointerdown'); if (i < 8) await page.waitForTimeout(500); }
@@ -238,6 +244,10 @@ const server = http.createServer((req, res) => {
   await page.click('#save');
   await page.waitForFunction(() => location.hash === '#tunes');
   await page.waitForSelector('.tune');
+  const gs = SS.getSheetByName('All Tunes').data.map((r) => r[5]);
+  check(gs.includes('funk') && gs.includes('soul, italo disco') && !gs.some((g) => /[A-Z]/.test(g.replace('generi', ''))), `generi scritti con maiuscole salvati in minuscolo: ${gs.slice(1).join(' / ')}`);
+  const shown = await page.$$eval('.tune .tag', (e) => e.map((x) => x.textContent));
+  check(shown.length > 0 && shown.every((g) => g === g.toLowerCase()), 'etichette dei generi mostrate in minuscolo');
   const order = await page.$$eval('.tune .bpm', (e) => e.map((x) => x.textContent));
   check(order.length === 4 && order[0] === '92' && order[1] === '104.5' && order[3] === '122' && Number(order[2]) > 115, `All Tunes in BPM crescente: ${order}`);
   await shot('5-all-tunes');
@@ -262,7 +272,7 @@ const server = http.createServer((req, res) => {
   await page.click('[data-tab=crates]');
   await page.click('#new');
   await page.fill('#cn', 'Sabato Disco');
-  await page.click('[data-g="Disco"]');
+  await page.click('[data-g="disco"]');
   await page.click('[data-a=ok]');
   await page.waitForFunction(() => location.hash.startsWith('#crate/'));
   await page.waitForSelector('.tune');

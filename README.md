@@ -76,8 +76,9 @@ L'URL resta lo stesso. Alla prima richiesta lo script aggiunge da solo al foglio
 e aggiorna le formule dei tab crate; i dati esistenti non vengono toccati.
 
 ### Generi
-Più generi per pezzo, separati da virgola: `Disco, Funk`. Il confronto ignora maiuscole e spazi
-(`Italo Disco` = `italodisco`), ma è esatto: una crate "disco" **non** include "italo-disco".
+Più generi per pezzo, separati da virgola: `disco, funk`. I generi sono **sempre in minuscolo**:
+se scrivi `Disco` diventa `disco`, e lo script converte anche quelli già presenti nel foglio.
+Il confronto ignora gli spazi (`italo disco` = `italodisco`), ma è esatto: una crate "disco" **non** include "italo-disco".
 Per includerli entrambi, crea la crate con `disco, italo-disco`.
 
 ### BPM
