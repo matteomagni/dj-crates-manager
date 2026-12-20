@@ -186,3 +186,4 @@ a.btn { text-decoration: none; }
 .pl-btn.stale { border-color: #e8c547; }
 .pl-st { margin: -4px 0 10px; font-size: 13px; color: var(--muted); }
 .pl-st a { color: var(--text); }
+.pl-paste { margin-top: 6px; }

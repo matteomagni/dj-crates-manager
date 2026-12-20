@@ -94,7 +94,8 @@ const ytVideos = {
   v1lovetrain: { t: 'Sunshine Band - Love Train (Official Video)', ch: 'SunshineBandVEVO', d: 'PT3M45S' },
   v2lovetrain: { t: 'Love Train (Extended Mix)', ch: 'Sunshine Band - Topic', d: 'PT7M11S' },
   v3lovetrain: { t: 'Love Train - Sunshine Band | Karaoke Version', ch: 'KaraokeWorld', d: 'PT3M40S' },
-  v4nightfeve: { t: 'Night Fever (Dub)', ch: 'DJ Ospite - Topic', d: 'PT6M02S' },
+  v4nightfeve: { t: 'Night Fever (Dub)', ch: 'DJ Ospite - Topic', d: 'PT6M02S', hd: true, desc: 'Provided to YouTube by Disco Records\n\nNight Fever (Dub)' },
+  v9nightfeve: { t: 'DJ Ospite - Night Fever (Dub) [vinyl rip]', ch: 'DiscoCollector', d: 'PT6M01S', hd: false },
   v5nightfeve: { t: 'DJ Ospite - Night Fever (Radio Edit)', ch: 'DJ Ospite', d: 'PT3M20S' },
   v6slowjamxx: { t: 'Disco Classics 1979 Full Album Mix', ch: 'Mixes', d: 'PT58M00S' },
   v7slowjamxx: { t: 'Slow Jam (7" Version)', ch: 'Sunshine Band - Topic', d: 'PT3M10S' },
@@ -107,12 +108,12 @@ const YouTube = {
   Search: { list(part, o) {
     ytLog.push('search:' + o.q);
     const q = o.q.toLowerCase();
-    const ids = q.includes('love train') ? ['v1lovetrain', 'v2lovetrain', 'v3lovetrain'] : q.includes('night fever') ? ['v5nightfeve', 'v4nightfeve'] : ['v6slowjamxx', 'v8slowjamxx', 'v7slowjamxx'];
+    const ids = q.includes('love train') ? ['v1lovetrain', 'v2lovetrain', 'v3lovetrain'] : q.includes('night fever') ? ['v5nightfeve', 'v9nightfeve', 'v4nightfeve'] : q.includes('(') ? ['v6slowjamxx'] : ['v6slowjamxx', 'v8slowjamxx', 'v7slowjamxx'];
     return { items: ids.map((id) => ({ id: { videoId: id } })) };
   } },
   Videos: { list(part, o) {
     ytLog.push('videos:' + o.id);
-    return { items: o.id.split(',').filter((id) => ytVideos[id]).map((id) => ({ id, snippet: { title: ytVideos[id].t, channelTitle: ytVideos[id].ch, publishedAt: '2015-01-01T00:00:00Z' }, contentDetails: { duration: ytVideos[id].d } })) };
+    return { items: o.id.split(',').filter((id) => ytVideos[id]).map((id) => ({ id, snippet: { title: ytVideos[id].t, channelTitle: ytVideos[id].ch, publishedAt: '2015-01-01T00:00:00Z', description: ytVideos[id].desc || '' }, contentDetails: { duration: ytVideos[id].d, definition: ytVideos[id].hd ? 'hd' : 'sd', licensedContent: !!ytVideos[id].desc } })) };
   } },
   Playlists: { insert(r) { ytLog.push('playlist:' + r.snippet.title + ':' + r.status.privacyStatus); ytPL.length = 0; ytPL.gone = false; return { id: 'PLtest' + (++ytPL.n) }; } },
   PlaylistItems: {
@@ -460,7 +461,8 @@ const server = http.createServer((req, res) => {
   const ynf = await pick('Night Fever');
   const ysj = await pick('Slow Jam');
   check(ylt.sel.startsWith('Love Train (Extended Mix)'), `YouTube Love Train → ${ylt.sel}`);
-  check(ynf.sel.startsWith('Night Fever (Dub)'), `YouTube Night Fever → ${ynf.sel}`);
+  check(ynf.sel.startsWith('Night Fever (Dub)') && ynf.sel.includes('audio ufficiale') && ynf.sel.includes('HD'), `audio migliore: l'audio ufficiale HD batte il rip da vinile con la stessa versione (e durata più vicina di 1 s): ${ynf.sel}`);
+  check((await page.locator('.modal .pl-rows li', { hasText: 'Night Fever' }).locator('option', { hasText: 'vinyl rip' }).textContent()).includes('rip'), 'la qualità è indicata anche nelle alternative');
   check(ylt.sel.includes('★') && !ylt.warn, 'versione extended con la durata del disco: ★');
   check(ysj.sel.startsWith('Slow Jam (7" Version)') && ysj.warn, `Slow Jam: va bene il 7" (non la live con la stessa durata del disco né il mix di un'ora), segnato da controllare: ${ysj.sel}`);
   check(ytLog.filter((x) => x.startsWith('search:')).length === 3, 'una ricerca YouTube per pezzo');
@@ -504,7 +506,8 @@ const server = http.createServer((req, res) => {
   await shot('15-playlist-da-aggiornare');
   await page.click('#pl');
   await page.waitForSelector('.modal .pl-rows');
-  check(ytLog.filter((x) => x.startsWith('search:')).length === 4, 'cerca solo il pezzo senza video');
+  const sLog = ytLog.filter((x) => x.startsWith('search:'));
+  check(sLog.length === 5 && sLog[3] === 'search:Sunshine Band Slow Jam (Long Version)' && sLog[4] === 'search:Slow Jam Sunshine Band The Groove', `cerca solo il pezzo senza video; la prima ricerca dà solo un mix di un'ora, la seconda (senza parentesi, artista completo) trova il pezzo: ${sLog.slice(3).join(' | ')}`);
   check((await page.textContent('#pl-go')) === 'Aggiorna playlist (3)' && !(await page.isVisible('#pl-name')), 'scheda di aggiornamento, senza nome da scegliere');
   const nBefore = ytLog.filter((x) => x.startsWith('playlist:')).length;
   await page.click('#pl-go');
@@ -516,6 +519,18 @@ const server = http.createServer((req, res) => {
   await page.click('.modal [data-a=cancel]');
   await page.waitForSelector('#pl-st:not([hidden])');
   check((await page.textContent('#pl-st')).includes('✓ sincronizzata'), 'dopo l\'aggiornamento la crate è di nuovo sincronizzata');
+  // un video che la ricerca non trova: si incolla il link
+  await page.click('#pl');
+  await page.waitForSelector('.modal .pl-rows');
+  const sjRow = page.locator('.modal .pl-rows li', { hasText: 'Slow Jam' });
+  await sjRow.locator('select').selectOption('-2');
+  await sjRow.locator('.pl-paste input').fill('https://www.youtube.com/watch?v=v9nightfeve&t=10s');
+  await sjRow.locator('[data-paste]').click();
+  await page.waitForFunction(() => !document.querySelector('.pl-paste'));
+  const pasted = await pick('Slow Jam');
+  check(pasted.sel.startsWith('DJ Ospite - Night Fever (Dub) [vinyl rip]') && (await sjRow.textContent()).includes('scelto da te'), `link incollato a mano: il video diventa la scelta del pezzo (${pasted.sel})`);
+  await shot('16-link-incollato');
+  await page.click('.modal [data-a=cancel]');
   {
     const before = ytLog.length;
     const cid = crRow[0];

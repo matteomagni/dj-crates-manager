@@ -476,6 +476,10 @@ function ytInfo_(ids) {
         id: v.id,
         title: v.snippet.title,
         channel: v.snippet.channelTitle,
+        // segnali di qualità dell'audio
+        hd: v.contentDetails.definition === 'hd',
+        licensed: !!v.contentDetails.licensedContent,
+        art: /^Provided to YouTube by /.test(String(v.snippet.description || '')), // audio ufficiale delle etichette
         year: String(v.snippet.publishedAt || '').slice(0, 4),
         dur: isoSecs_(v.contentDetails.duration),
         url: 'https://www.youtube.com/watch?v=' + v.id,
@@ -493,7 +497,7 @@ function ytSearch_(req) {
   qs.forEach(function (q) {
     if (stop) return res.push({ error: stop });
     try {
-      var r = youtube_().Search.list('id', { q: String(q), type: 'video', maxResults: 8 });
+      var r = youtube_().Search.list('id', { q: String(q), type: 'video', maxResults: 15 });
       res.push({ ids: (r.items || []).map(function (x) { return x.id.videoId; }).filter(String) });
     } catch (e) {
       if (/YouTube non attivo/.test(String(e.message))) throw e;
