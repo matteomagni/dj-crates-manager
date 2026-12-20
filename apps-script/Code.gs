@@ -28,7 +28,7 @@ var SHEETS = {
   },
   crates: {
     name: 'Crates',
-    headers: ['crate_id', 'nome', 'tipo', 'regola', 'tab'],
+    headers: ['crate_id', 'nome', 'tipo', 'regola', 'tab', 'youtube_playlist', 'youtube_videos'],
   },
   manual: {
     name: 'Crate manuali',
@@ -516,33 +516,102 @@ function ytVideos_(req) {
   return (req.ids || []).map(function (id) { return info[id] || null; });
 }
 
-/** Crea una playlist privata con i video indicati, nell'ordine dato. */
+/**
+ * Crea la playlist della crate, o aggiorna quella già collegata: aggiunge i video nuovi,
+ * toglie quelli usciti dalla crate e rimette l'ordine. Poi ricorda nel foglio la playlist
+ * (tab Crates) e i video scelti per ogni pezzo (All Tunes, colonna youtube).
+ * req: {crate_id, title, description, ids: [videoId], links: [{track_id, youtube}]}
+ */
 function ytPlaylist_(req) {
-  var ids = (req.ids || []).map(String).filter(String);
-  if (!ids.length) throw new Error('Nessun video da mettere nella playlist');
-  var pl;
-  try {
-    pl = youtube_().Playlists.insert({
-      snippet: { title: String(req.title || 'Crate').slice(0, 150), description: String(req.description || '').slice(0, 4900) },
-      status: { privacyStatus: 'private' },
-    }, 'snippet,status');
-  } catch (e) {
-    if (/YouTube non attivo/.test(String(e.message))) throw e;
-    throw new Error(ytError_(e));
-  }
-  var added = 0, error = '';
-  for (var i = 0; i < ids.length; i++) {
-    try {
-      youtube_().PlaylistItems.insert({
-        snippet: { playlistId: pl.id, resourceId: { kind: 'youtube#video', videoId: ids[i] } },
-      }, 'snippet');
-      added++;
-    } catch (e) {
-      error = ytError_(e);
-      if (/Quota/.test(error)) break;
+  var ids = [];
+  (req.ids || []).map(String).forEach(function (id) { if (id && ids.indexOf(id) < 0) ids.push(id); });
+  var crate = req.crate_id ? find_('crates', 'crate_id', req.crate_id) : null;
+  var plId = crate ? ytPlaylistId_(crate.youtube_playlist) : '';
+  var out = { added: 0, removed: 0, moved: 0, total: ids.length, error: '', created: false };
+  var items = null;
+  if (plId) {
+    try { items = ytItems_(plId); } catch (e) {
+      if (/YouTube non attivo/.test(String(e.message))) throw e;
+      if (!/not ?found|404/i.test(String(e.message))) throw new Error(ytError_(e));
+      plId = ''; // playlist cancellata su YouTube: se ne crea una nuova
     }
   }
-  return { url: 'https://www.youtube.com/playlist?list=' + pl.id, added: added, total: ids.length, error: error };
+  if (!plId) {
+    if (!ids.length) throw new Error('Nessun video da mettere nella playlist');
+    try {
+      plId = youtube_().Playlists.insert({
+        snippet: { title: String(req.title || 'Crate').slice(0, 150), description: String(req.description || '').slice(0, 4900) },
+        status: { privacyStatus: 'private' },
+      }, 'snippet,status').id;
+    } catch (e) {
+      if (/YouTube non attivo/.test(String(e.message))) throw e;
+      throw new Error(ytError_(e));
+    }
+    items = [];
+    out.created = true;
+  }
+  try {
+    // 1. via i video non più nella crate (e i doppioni)
+    var keep = [];
+    items.forEach(function (it) {
+      if (ids.indexOf(it.videoId) >= 0 && !keep.some(function (k) { return k.videoId === it.videoId; })) keep.push(it);
+      else { youtube_().PlaylistItems.remove(it.id); out.removed++; }
+    });
+    // 2. aggiunte e spostamenti, posizione per posizione
+    ids.forEach(function (vid, i) {
+      if (keep[i] && keep[i].videoId === vid) return;
+      var j = -1;
+      keep.forEach(function (k, n) { if (k.videoId === vid) j = n; });
+      var res = { kind: 'youtube#video', videoId: vid };
+      if (j >= 0) {
+        youtube_().PlaylistItems.update({ id: keep[j].id, snippet: { playlistId: plId, resourceId: res, position: i } }, 'snippet');
+        var it = keep.splice(j, 1)[0];
+        keep.splice(i, 0, it);
+        out.moved++;
+      } else {
+        var r = youtube_().PlaylistItems.insert({ snippet: { playlistId: plId, resourceId: res, position: i } }, 'snippet');
+        keep.splice(i, 0, { id: r.id, videoId: vid });
+        out.added++;
+      }
+    });
+  } catch (e) {
+    out.error = ytError_(e);
+  }
+  out.url = 'https://www.youtube.com/playlist?list=' + plId;
+  var synced = out.error ? (items || []).map(function (x) { return x.videoId; }).join(',') + ',?' : ids.join(',');
+  out.data = withLock_(function () {
+    if (crate) setCells_('crates', crate.crate_id, { youtube_playlist: out.url, youtube_videos: synced });
+    return saveLinks_({ links: req.links || [] });
+  });
+  return out;
+}
+
+function ytPlaylistId_(url) {
+  var m = /list=([\w-]+)/.exec(String(url || ''));
+  return m ? m[1] : '';
+}
+
+/** Video della playlist, nell'ordine attuale: [{id (elemento), videoId}]. */
+function ytItems_(plId) {
+  var out = [], token = '';
+  do {
+    var r = youtube_().PlaylistItems.list('snippet', { playlistId: plId, maxResults: 50, pageToken: token });
+    (r.items || []).forEach(function (it) { out.push({ id: it.id, videoId: it.snippet.resourceId.videoId }); });
+    token = r.nextPageToken || '';
+  } while (token);
+  return out;
+}
+
+/** Scrive alcune colonne di una riga, trovata per id (prima colonna). */
+function setCells_(key, id, obj) {
+  var sh = table_(key);
+  var head = sh.getRange(1, 1, 1, sh.getLastColumn()).getValues()[0].map(String);
+  var row = find_(key, SHEETS[key].headers[0], id);
+  if (!row) return;
+  Object.keys(obj).forEach(function (k) {
+    var col = head.indexOf(k) + 1;
+    if (col) sh.getRange(row._row, col, 1, 1).setValues([[String(obj[k])]]);
+  });
 }
 
 // ---------------------------------------------------------------- utilità foglio

@@ -731,19 +731,40 @@ const ytIdOf = (url) => (String(url || '').match(/(?:v=|youtu\.be\/)([\w-]{11})/
 const ytQuery = (t) => `${String(t.artista).split(/,|&/)[0].trim()} ${t.titolo}`;
 
 /** Bottone "Playlist YouTube" di una crate: cerca le versioni, le fa controllare, crea la playlist. */
-function openPlaylist(c, list) {
+/**
+ * Stato della playlist collegata a una crate, confrontando la crate con i video
+ * che c'erano all'ultimo aggiornamento. null se la crate non ha una playlist.
+ */
+function plStatus(c, list) {
+  if (!c.youtube_playlist) return null;
+  const synced = String(c.youtube_videos || '').split(',').filter(Boolean);
+  const want = list.map((t) => ytIdOf(t.youtube)).filter(Boolean);
+  const noVideo = list.length - want.length;
+  const added = want.filter((v) => !synced.includes(v)).length;
+  const removed = synced.filter((v) => !want.includes(v)).length;
+  const kept = synced.filter((v) => want.includes(v));
+  const order = !added && !removed && kept.join() !== want.filter((v) => kept.includes(v)).join();
+  return { url: c.youtube_playlist, noVideo, added, removed, order, ok: !added && !removed && !order };
+}
+
+function openPlaylist(c, list, after) {
+  const linked = !!c.youtube_playlist;
   const m = modal(`
-    <h2>Playlist YouTube da “${esc(c.nome)}”</h2>
+    <h2>${linked ? 'Aggiorna la playlist' : 'Playlist YouTube'} da “${esc(c.nome)}”</h2>
     <div id="pl-body"><p class="hint">Cerco le versioni dei tuoi dischi…</p></div>
     <div class="actions"><button class="btn" data-a="cancel">Chiudi</button></div>`, 'pl');
-  m.el.addEventListener('click', (e) => { if (e.target.closest('[data-a=cancel]')) m.close(); });
+  m.el.addEventListener('click', (e) => {
+    if (!e.target.closest('[data-a=cancel]')) return;
+    m.close();
+    if (m.done && after) after();
+  });
   safe(async () => {
     try { await plSearch(m, c, list); } catch (e) { m.close(); throw e; }
   });
 }
 
 async function plSearch(m, c, list) {
-  if (!list.length) throw new Error('La crate è vuota');
+  if (!list.length && !c.youtube_playlist) throw new Error('La crate è vuota');
   const rows = list.map((t) => ({ t, cands: [], pick: -1, err: '' }));
   // i video scelti in passato non si cercano di nuovo: le ricerche su YouTube sono 100 al giorno
   const saved = rows.filter((r) => ytIdOf(r.t.youtube));
@@ -773,6 +794,7 @@ async function plSearch(m, c, list) {
 }
 
 function plReview(m, c, rows) {
+  const linked = !!c.youtube_playlist;
   const opt = (x, i, r) => `<option value="${i}" ${r.pick === i ? 'selected' : ''}>${esc(
     [x.title, x.channel, fmtDur(x.dur)].filter(Boolean).join(' · '))}${x.score >= GOOD + 30 ? ' ★' : ''}</option>`;
   const body = $('#pl-body', m.el);
@@ -794,38 +816,48 @@ function plReview(m, c, rows) {
             ${x ? `<a class="btn small" href="${esc(x.url)}" target="_blank" rel="noopener" aria-label="Ascolta">▶</a>` : ''}
           </div>${r.saved && r.pick === 0 ? '<div class="r">scelta salvata l\'ultima volta</div>' : ''}</li>`;
       }).join('')}</ul>
-      <label class="f">Nome della playlist</label>
-      <input type="text" id="pl-name" value="${esc(state.plName || c.nome)}">
-      <button class="btn primary big" id="pl-go" ${n ? '' : 'disabled'} style="margin-top:12px">Crea playlist su YouTube (${n})</button>
-      <p class="hint">La playlist è privata. Le versioni scelte restano salvate nel foglio (colonna youtube) per la prossima volta.</p>`;
+      ${linked ? `<p class="hint">La crate è collegata a <a href="${esc(c.youtube_playlist)}" target="_blank" rel="noopener">questa playlist</a>:
+          aggiungo i pezzi nuovi, tolgo quelli che non ci sono più (anche i video aggiunti a mano su YouTube) e rimetto l'ordine della crate.</p>
+        <button class="btn primary big" id="pl-go" ${n || rows.length === 0 ? '' : 'disabled'}>Aggiorna playlist (${n})</button>`
+      : `<label class="f">Nome della playlist</label>
+        <input type="text" id="pl-name" value="${esc(state.plName || c.nome)}">
+        <button class="btn primary big" id="pl-go" ${n ? '' : 'disabled'} style="margin-top:12px">Crea playlist su YouTube (${n})</button>
+        <p class="hint">La playlist è privata e resta collegata alla crate: la prossima volta si aggiorna, senza crearne una nuova.</p>`}
+      <p class="hint">I video scelti restano salvati nel foglio (colonna youtube) per la prossima volta.</p>`;
   };
   draw();
   body.onchange = (e) => {
     const li = e.target.closest('li[data-i]');
     if (!li || e.target.tagName !== 'SELECT') return;
     rows[Number(li.dataset.i)].pick = Number(e.target.value);
-    state.plName = $('#pl-name', m.el).value;
+    if ($('#pl-name', m.el)) state.plName = $('#pl-name', m.el).value;
     draw();
   };
   body.onclick = (e) => {
-    if (e.target.id === 'pl-go') safe(() => plCreate(m, c, rows, $('#pl-name', m.el).value.trim() || c.nome));
+    if (e.target.id === 'pl-go') safe(() => plCreate(m, c, rows, ($('#pl-name', m.el) ? $('#pl-name', m.el).value.trim() : '') || c.nome));
   };
 }
 
 async function plCreate(m, c, rows, title) {
   const chosen = rows.filter((r) => r.pick >= 0).map((r) => ({ t: r.t, x: r.cands[r.pick] }));
-  busy('Creo la playlist su YouTube…');
+  const linked = !!c.youtube_playlist;
+  busy(linked ? 'Aggiorno la playlist su YouTube…' : 'Creo la playlist su YouTube…');
   let r;
   try {
-    r = await api('ytPlaylist', { title, description: `Dalla crate “${c.nome}” di DJ Crates Manager`, ids: chosen.map((x) => x.x.id) });
+    r = await api('ytPlaylist', {
+      crate_id: c.crate_id, title, description: `Dalla crate “${c.nome}” di DJ Crates Manager`,
+      ids: chosen.map((x) => x.x.id),
+      // ricorda i video scelti per ogni pezzo
+      links: chosen.filter((x) => x.x.url !== x.t.youtube).map((x) => ({ track_id: x.t.track_id, youtube: x.x.url })),
+    });
   } finally { busy(false); }
+  setData(r.data);
   state.plName = '';
-  // ricorda le versioni scelte (se non riesce, pazienza: la playlist c'è già)
-  const links = chosen.filter((x) => x.x.url !== x.t.youtube).map((x) => ({ track_id: x.t.track_id, youtube: x.x.url }));
-  if (links.length) api('saveLinks', { links }).then(setData).catch(() => {});
+  m.done = true;
+  const what = [r.added && `${r.added} aggiunti`, r.removed && `${r.removed} tolti`, r.moved && `${r.moved} spostati`].filter(Boolean).join(', ');
   $('#pl-body', m.el).innerHTML = `
-    <p><b>Playlist “${esc(title)}” creata</b> con ${r.added} video.</p>
-    ${r.added < r.total ? `<p class="hint">Aggiunti ${r.added} video su ${r.total}. ${esc(r.error)}</p>` : ''}
+    <p><b>${r.created ? `Playlist “${esc(title)}” creata` : 'Playlist aggiornata'}</b>: ${r.total} video${what ? ` (${what})` : ', era già a posto'}.</p>
+    ${r.error ? `<p class="hint">Non ho finito: ${esc(r.error)}. Riprova più tardi, riparte da dove si è fermato.</p>` : ''}
     <a class="btn primary big" id="pl-open" href="${esc(r.url)}" target="_blank" rel="noopener">Apri su YouTube</a>`;
 }
 
@@ -954,7 +986,8 @@ function renderCrate(id) {
       ${manual ? '<button class="btn small primary" id="add">+ Pezzi</button>' : ''}
       <button class="btn small danger" id="del" aria-label="Elimina crate">Elimina</button>
     </div>
-    <button class="btn pl-btn" id="pl">♫ Crea playlist YouTube</button>
+    <button class="btn pl-btn" id="pl"></button>
+    <p class="pl-st" id="pl-st" hidden></p>
     <div id="list"></div>`;
   $('#back').addEventListener('click', () => { location.hash = '#crates'; });
   $('#del').addEventListener('click', () => safe(async () => {
@@ -964,8 +997,18 @@ function renderCrate(id) {
     location.hash = '#crates';
   }));
   if (manual) $('#add').addEventListener('click', () => openPicker(c));
-  const plList = () => filterSort(crateTunes(c), '', (state.lists['crate:' + id] || {}).desc);
-  $('#pl').addEventListener('click', () => openPlaylist(c, plList()));
+  const plList = () => filterSort(crateTunes(c), '', false); // la playlist va sempre in BPM crescente
+  const st = plStatus(c, plList());
+  $('#pl').textContent = st ? '↻ Aggiorna playlist YouTube' : '♫ Crea playlist YouTube';
+  $('#pl').classList.toggle('stale', !!st && !st.ok);
+  if (st) {
+    const todo = [st.ok ? '✓ sincronizzata' : '', st.added && `${st.added} da aggiungere`, st.removed && `${st.removed} da togliere`,
+      st.order && 'ordine cambiato', st.noVideo && `${st.noVideo} senza video`].filter(Boolean).join(' · ');
+    $('#pl-st').hidden = false;
+    $('#pl-st').innerHTML = `<a href="${esc(st.url)}" target="_blank" rel="noopener">Playlist YouTube</a> ·
+      ${esc(todo)}`;
+  }
+  $('#pl').addEventListener('click', () => openPlaylist(c, plList(), () => renderCrate(id)));
   mountList($('#list'), 'crate:' + id, () => crateTunes(c), {
     onRow: openTuneEditor,
     extra: (t) => crateBtn(t) + (manual ? '<button class="btn small x" data-act="rm" aria-label="Togli dalla crate">✕</button>' : ''),

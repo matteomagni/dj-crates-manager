@@ -106,6 +106,13 @@ Accanto a ogni pezzo puoi cambiare video dal menu (★ = molto probabile, righe 
 ▶ per ascoltare). Il video scelto resta nel foglio (colonna `youtube` di All Tunes) e viene riproposto
 la volta dopo; se cambi titolo o artista del pezzo il link si cancella.
 
+**La playlist resta collegata alla crate.** Dopo la prima volta il bottone diventa
+**↻ Aggiorna playlist YouTube** e sotto c'è lo stato (es. "2 da aggiungere · 1 da togliere"; il bordo giallo vuol dire
+che la playlist è indietro). Aggiornando, la stessa playlist viene messa uguale alla crate: aggiunge i pezzi nuovi,
+toglie quelli usciti (anche i video aggiunti a mano su YouTube) e rimette l'ordine per BPM crescente.
+Se la cancelli da YouTube, al prossimo aggiornamento ne crea una nuova. Il collegamento è nel tab Crates
+(colonne `youtube_playlist` e `youtube_videos`). Ogni video aggiunto, tolto o spostato costa 50 unità di quota.
+
 Da fare una volta (3 minuti):
 1. Aggiorna `Code.gs` come al solito (incolla e salva).
 2. Nell'editor di Apps Script, a sinistra **Servizi (+)** → **YouTube Data API v3** → **Aggiungi**.

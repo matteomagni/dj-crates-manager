@@ -100,6 +100,9 @@ const ytVideos = {
   v7slowjamxx: { t: 'Slow Jam (7" Version)', ch: 'Sunshine Band - Topic', d: 'PT3M10S' },
   v8slowjamxx: { t: 'Sunshine Band - Slow Jam (Live At Wembley)', ch: 'LiveArchive', d: 'PT5M00S' },
 };
+const ytPL = []; // la playlist "su YouTube"
+ytPL.n = 0;
+const ytNow = () => ytPL.map((x) => x.videoId).join(',');
 const YouTube = {
   Search: { list(part, o) {
     ytLog.push('search:' + o.q);
@@ -111,8 +114,26 @@ const YouTube = {
     ytLog.push('videos:' + o.id);
     return { items: o.id.split(',').filter((id) => ytVideos[id]).map((id) => ({ id, snippet: { title: ytVideos[id].t, channelTitle: ytVideos[id].ch, publishedAt: '2015-01-01T00:00:00Z' }, contentDetails: { duration: ytVideos[id].d } })) };
   } },
-  Playlists: { insert(r) { ytLog.push('playlist:' + r.snippet.title + ':' + r.status.privacyStatus); return { id: 'PLtest' }; } },
-  PlaylistItems: { insert(r) { ytLog.push('item:' + r.snippet.resourceId.videoId); return {}; } },
+  Playlists: { insert(r) { ytLog.push('playlist:' + r.snippet.title + ':' + r.status.privacyStatus); ytPL.length = 0; ytPL.gone = false; return { id: 'PLtest' + (++ytPL.n) }; } },
+  PlaylistItems: {
+    insert(r) {
+      ytLog.push('item:' + r.snippet.resourceId.videoId);
+      const it = { id: 'it' + (++ytPL.n), videoId: r.snippet.resourceId.videoId };
+      ytPL.splice(r.snippet.position == null ? ytPL.length : r.snippet.position, 0, it);
+      return { id: it.id };
+    },
+    list(part, o) {
+      if (ytPL.gone) throw new Error('GoogleJsonResponseException: playlistNotFound (404)');
+      return { items: ytPL.map((x) => ({ id: x.id, snippet: { resourceId: { videoId: x.videoId } } })) };
+    },
+    remove(id) { ytLog.push('remove:' + ytPL.find((x) => x.id === id).videoId); ytPL.splice(ytPL.findIndex((x) => x.id === id), 1); },
+    update(r) {
+      ytLog.push('move:' + r.snippet.resourceId.videoId + '@' + r.snippet.position);
+      const it = ytPL.splice(ytPL.findIndex((x) => x.id === r.id), 1)[0];
+      ytPL.splice(r.snippet.position, 0, it);
+      return {};
+    },
+  },
   Channels: { list() { return { items: [{ id: 'me' }] }; } },
 };
 /** Carica il vero Code.gs sopra un foglio simulato. */
@@ -452,15 +473,19 @@ const server = http.createServer((req, res) => {
   await page.waitForSelector('#pl-open');
   await shot('14-playlist-creata');
   check(ytLog.includes('playlist:Sabato 21/12:private') && JSON.stringify(ytLog.filter((x) => x.startsWith('item:'))) === '["item:v8slowjamxx","item:v4nightfeve","item:v2lovetrain"]', 'playlist YouTube privata con i video nell\'ordine della crate');
-  check((await page.getAttribute('#pl-open', 'href')) === 'https://www.youtube.com/playlist?list=PLtest', 'link alla playlist YouTube');
-  await page.waitForFunction(() => JSON.parse(localStorage.getItem('cd.data')).tunes.filter((t) => t.youtube).length === 3);
+  check((await page.getAttribute('#pl-open', 'href')) === 'https://www.youtube.com/playlist?list=PLtest1', 'link alla playlist YouTube');
+  check(JSON.parse(await page.evaluate(() => localStorage.getItem('cd.data'))).tunes.filter((t) => t.youtube).length === 3, 'video scelti salvati nel foglio');
   await page.click('.modal [data-a=cancel]');
+  await page.waitForSelector('#pl-st:not([hidden])');
+  check((await page.textContent('#pl')).includes('Aggiorna playlist') && (await page.textContent('#pl-st')).includes('✓ sincronizzata'), 'la crate ora è collegata alla playlist: bottone "Aggiorna" e stato sincronizzato');
+  const crRow = SS.getSheetByName('Crates').data.find((r) => r[1] === 'Sabato Disco');
+  check(crRow[5] === 'https://www.youtube.com/playlist?list=PLtest1' && crRow[6] === 'v8slowjamxx,v4nightfeve,v2lovetrain', 'playlist e video collegati alla crate nel foglio');
   await page.click('#pl');
   await page.waitForSelector('.modal .pl-rows');
   check(ytLog.filter((x) => x.startsWith('search:')).length === 3, 'la seconda volta niente ricerche: usa i video già scelti (le ricerche YouTube sono 100 al giorno)');
   check((await pick('Slow Jam')).sel.includes('Live At Wembley') && (await page.textContent('.modal .pl-rows')).includes('scelta salvata'), 'la scelta manuale viene riproposta');
   await page.click('.modal [data-a=cancel]');
-  // cambiando titolo il link salvato si cancella
+  // cambiando titolo il link salvato si cancella e la playlist risulta da aggiornare
   await page.click('[data-tab=tunes]');
   await page.locator('.tune', { hasText: 'Slow Jam' }).click();
   await page.fill('.modal [data-k=titolo]', 'Slow Jam (Long Version)');
@@ -468,6 +493,41 @@ const server = http.createServer((req, res) => {
   await page.waitForFunction(() => !document.querySelector('.modal'));
   const ytCol = SS.getSheetByName('All Tunes').data[0].indexOf('youtube');
   check(SS.getSheetByName('All Tunes').data.find((r) => r[3].startsWith('Slow Jam'))[ytCol] === '', 'titolo cambiato: link YouTube salvato cancellato');
+
+  console.log('Playlist tenuta in sincronia con la crate');
+  ytPL.push({ id: 'manual1', videoId: 'vAggiuntoAmano' }); // un video aggiunto a mano su YouTube
+  await page.click('[data-tab=crates]');
+  await page.locator('.crates li', { hasText: 'Sabato Disco' }).click();
+  await page.waitForSelector('#pl-st:not([hidden])');
+  const stTxt = await page.textContent('#pl-st');
+  check(stTxt.includes('1 da togliere') && stTxt.includes('1 senza video') && await page.locator('#pl.stale').count() === 1, `la crate segnala che la playlist è indietro: ${stTxt.replace(/\s+/g, ' ').trim()}`);
+  await shot('15-playlist-da-aggiornare');
+  await page.click('#pl');
+  await page.waitForSelector('.modal .pl-rows');
+  check(ytLog.filter((x) => x.startsWith('search:')).length === 4, 'cerca solo il pezzo senza video');
+  check((await page.textContent('#pl-go')) === 'Aggiorna playlist (3)' && !(await page.isVisible('#pl-name')), 'scheda di aggiornamento, senza nome da scegliere');
+  const nBefore = ytLog.filter((x) => x.startsWith('playlist:')).length;
+  await page.click('#pl-go');
+  await page.waitForSelector('#pl-open');
+  const res = await page.textContent('#pl-body');
+  check(ytLog.filter((x) => x.startsWith('playlist:')).length === nBefore, 'nessuna playlist nuova: aggiorna quella collegata');
+  check(ytNow() === 'v7slowjamxx,v4nightfeve,v2lovetrain', `playlist su YouTube = crate, in ordine di BPM (tolti la live e il video aggiunto a mano): ${ytNow()}`);
+  check(res.includes('1 aggiunti') && res.includes('2 tolti'), `riepilogo: ${res.replace(/\s+/g, ' ').trim()}`);
+  await page.click('.modal [data-a=cancel]');
+  await page.waitForSelector('#pl-st:not([hidden])');
+  check((await page.textContent('#pl-st')).includes('✓ sincronizzata'), 'dopo l\'aggiornamento la crate è di nuovo sincronizzata');
+  {
+    const before = ytLog.length;
+    const cid = crRow[0];
+    // sposto i video su YouTube: l'aggiornamento rimette l'ordine della crate
+    ytPL.reverse();
+    const r = call(ctx, KEY, 'ytPlaylist', { crate_id: cid, ids: ['v7slowjamxx', 'v4nightfeve', 'v2lovetrain'] });
+    check(r.ok && ytNow() === 'v7slowjamxx,v4nightfeve,v2lovetrain' && r.result.moved >= 1 && r.result.added === 0 && r.result.removed === 0, `ordine ripristinato spostando i video (${ytLog.slice(before).join(' ')})`);
+    ytPL.gone = true; // playlist cancellata su YouTube
+    const r2 = call(ctx, KEY, 'ytPlaylist', { crate_id: cid, title: 'Sabato Disco', ids: ['v4nightfeve'] });
+    check(r2.ok && r2.result.created && r2.result.url.endsWith('PLtest' + (ytPL.n - 1)) && ytNow() === 'v4nightfeve', 'playlist cancellata su YouTube: ne crea una nuova e la collega alla crate');
+    check(SS.getSheetByName('Crates').data.find((x) => x[0] === cid)[5] === r2.result.url, 'nuovo link salvato nella crate');
+  }
   {
     const { ctx: c3 } = makeBackend({ sheets: [] }, { APP_KEY: 'k' }, false);
     c3.setup();
