@@ -103,20 +103,24 @@ label.f { display: block; font-size: 13px; color: var(--muted); margin: 10px 0 4
 .bpm-in { display: grid; grid-template-columns: 1fr auto; gap: 8px; }
 .src { font-size: 12px; color: var(--muted); margin-top: 4px; }
 .inout-f { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-.tune .inout { font-size: 12px; color: var(--text); margin-top: 3px; display: flex; flex-wrap: wrap; gap: 2px 12px; }
+.tune .inout { font-size: 12px; color: var(--text); margin-top: 1px; display: flex; flex-wrap: wrap; gap: 2px 12px; }
 .tune .inout b { color: var(--accent); font-weight: 700; margin-right: 3px; }
 
 /* lista pezzi */
 .toolbar { display: grid; grid-template-columns: 1fr auto; gap: 8px; margin-bottom: 10px; position: sticky; top: 53px; background: var(--bg); padding: 6px 0; z-index: 2; }
 .count { font-size: 13px; color: var(--muted); margin: 0 0 8px; }
 .tunes { list-style: none; padding: 0; margin: 0; }
-.tune { display: flex; align-items: center; gap: 12px; padding: 10px 4px; border-bottom: 1px solid var(--line); cursor: pointer; }
-.tune .bpm { width: 58px; text-align: center; font-weight: 800; font-size: 19px; color: var(--accent); flex: none; font-variant-numeric: tabular-nums; }
-.tune .bpm.none { color: var(--muted); font-weight: 400; }
+.tune { display: flex; align-items: center; gap: 10px; padding: 7px 2px; border-bottom: 1px solid var(--line); cursor: pointer; }
 .tune .info { flex: 1; min-width: 0; }
-.tune .title { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.tune .artist { color: var(--muted); font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.tune .meta { font-size: 12px; color: var(--muted); margin-top: 3px; display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+.tune .l1 { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 1.3; }
+.tune .title { font-weight: 600; }
+.tune .pos { display: inline-block; min-width: 26px; margin-right: 6px; color: var(--accent); font-weight: 700; font-size: 14px; }
+.tune .artist { color: var(--muted); font-size: 14px; }
+.tune .artist::before { content: " – "; }
+.tune .l2 { font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 1px; }
+.tune .tag { display: inline-block; font-size: 10.5px; line-height: 15px; padding: 0 6px; margin-right: 4px; border-radius: 99px; background: var(--card2); color: var(--text); vertical-align: 1px; }
+.tune .bpm { min-width: 44px; text-align: right; font-weight: 800; font-size: 17px; color: var(--accent); flex: none; font-variant-numeric: tabular-nums; }
+.tune .bpm.none { color: var(--muted); font-weight: 400; }
 .chip { display: inline-block; padding: 1px 8px; border-radius: 99px; background: var(--card2); color: var(--text); font-size: 12px; }
 button.chip { border: 1px solid var(--line); cursor: pointer; padding: 4px 10px; font-size: 13px; }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
