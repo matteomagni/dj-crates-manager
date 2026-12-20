@@ -59,11 +59,19 @@ Ogni modifica pubblicata in `docs/` sul branch master aggiorna l'app.
   Tocca un pezzo per modificarlo, eliminarlo, metterlo in crate manuali o riaprire il suo disco.
   - **+** accanto a ogni pezzo: lo metti in una o più crate manuali, o in una crate nuova creata al volo.
     Se il pezzo è già in qualche crate il bottone mostra quante (es. ✓2); togli la spunta per toglierlo.
-  - **☑ Seleziona**: tocca più pezzi (o "Tutti", che segue la ricerca) e poi **Aggiungi a crate**
-    per metterli tutti insieme in una crate esistente o nuova.
 - **Crates**:
   - *dinamica*: tutti i pezzi con almeno uno dei generi indicati, anche quelli aggiunti in futuro;
   - *manuale*: aggiungi i pezzi uno a uno con "+ Pezzi".
+
+### Gesti sulle liste (All Tunes, una crate, l'elenco delle crate)
+- **Scorri a sinistra** una riga per eliminarla. Chiede sempre conferma.
+  - in All Tunes il pezzo sparisce dalla collezione e da tutte le crate;
+  - in una crate *manuale* il pezzo esce solo da quella crate e resta in All Tunes;
+  - in una crate *dinamica* (per genere) non si può togliere un singolo pezzo, quindi lo swipe lo elimina da All Tunes:
+    la conferma lo dice; per toglierlo dalla crate cambia invece il suo genere;
+  - nell'elenco Crates elimina la crate (i pezzi restano in All Tunes).
+- **Tieni premuto** una riga per iniziare la selezione multipla, poi tocca le altre (o "Tutti", che segue la ricerca).
+  In fondo compaiono **Aggiungi a crate** ed **Elimina** (in una crate manuale: **Togli dalla crate**). "Fine" chiude la selezione.
 - Nel foglio ogni crate ha il suo tab, che si aggiorna da solo (è una formula: non scriverci dentro).
 
 ### IN e OUT
