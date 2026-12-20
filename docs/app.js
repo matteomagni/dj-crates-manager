@@ -141,8 +141,8 @@ function tuneRow(t, extra = '') {
   const b = fmtBpm(t.bpm);
   return `<li class="tune" data-id="${esc(t.track_id)}">
     <div class="info">
-      <div class="l1"><span class="title">${esc(t.titolo)}</span><span class="artist">${esc(t.artista)}</span></div>
-      <div class="l2">${tags(t.generi)}${esc(t.posizione)} · ${esc(t.disco)}</div>
+      <div class="l1">${t.posizione ? `<span class="pos">${esc(t.posizione)}</span>` : ''}<span class="title">${esc(t.titolo)}</span><span class="artist">${esc(t.artista)}</span></div>
+      <div class="l2">${tags(t.generi)}${esc(t.disco)}</div>
       ${t.in || t.out ? `<div class="inout">${t.in ? `<span><b>IN</b> ${esc(t.in)}</span>` : ''}${t.out ? `<span><b>OUT</b> ${esc(t.out)}</span>` : ''}</div>` : ''}
     </div>
     <div class="bpm ${b ? '' : 'none'}">${b || '–'}</div>${extra}</li>`;
