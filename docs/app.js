@@ -702,7 +702,7 @@ function renderSettings() {
       </div>
       <div>
         <label class="f">APP_KEY</label>
-        <input type="password" id="k" value="${esc(state.cfg.key || '')}" autocomplete="off">
+        <input type="text" id="k" value="${esc(state.cfg.key || '')}" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="20 caratteri, da Proprietà script">
       </div>
       <button class="btn primary big" id="save">Salva e collega</button>
       <button class="btn" id="reload" style="width:100%">Ricarica i dati dal foglio</button>
