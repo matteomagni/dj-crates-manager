@@ -5,7 +5,9 @@
  *  - legge e scrive i tab Dischi, All Tunes, Crates, Crate manuali;
  *  - crea un tab per ogni crate, con una formula che si aggiorna da sola;
  *  - fa da intermediario verso Discogs (metadati) e Deezer (BPM),
- *    così il token Discogs non finisce mai nel codice della web app.
+ *    così il token Discogs non finisce mai nel codice della web app;
+ *  - cerca i video e crea le playlist su YouTube, con il tuo account Google
+ *    (serve il servizio avanzato "YouTube Data API v3", vedi README).
  *
  * Proprietà dello script (Impostazioni progetto > Proprietà script):
  *  - DISCOGS_TOKEN  il tuo token personale Discogs (da inserire a mano)
@@ -22,7 +24,7 @@ var SHEETS = {
   tunes: {
     name: 'All Tunes',
     // nuove colonne sempre in fondo: il BPM deve restare in G (7ª colonna) per le formule delle crate
-    headers: ['track_id', 'disc_id', 'posizione', 'titolo', 'artista', 'generi', 'bpm', 'disco', 'aggiunto', 'in', 'out'],
+    headers: ['track_id', 'disc_id', 'posizione', 'titolo', 'artista', 'generi', 'bpm', 'disco', 'aggiunto', 'in', 'out', 'youtube'],
   },
   crates: {
     name: 'Crates',
@@ -55,6 +57,12 @@ function setup() {
   if (!props.getProperty('DISCOGS_TOKEN')) {
     Logger.log('ATTENZIONE: aggiungi DISCOGS_TOKEN nelle proprietà dello script.');
   }
+}
+
+/** Da eseguire una volta dall'editor dopo aver attivato il servizio YouTube: chiede il permesso. */
+function autorizzaYouTube() {
+  youtube_().Channels.list('id', { mine: true });
+  Logger.log('YouTube collegato: ora crea una nuova versione del deployment.');
 }
 
 /** Ricrea le formule di tutti i tab delle crate (se le hai rotte a mano). */
@@ -94,6 +102,10 @@ var ACTIONS = {
   deleteCrate: function (req) { return withLock_(function () { return deleteCrate_(req); }); },
   addToCrate: function (req) { return withLock_(function () { return addToCrate_(req); }); },
   removeFromCrate: function (req) { return withLock_(function () { return removeFromCrate_(req); }); },
+  saveLinks: function (req) { return withLock_(function () { return saveLinks_(req); }); },
+  ytSearch: ytSearch_,
+  ytVideos: ytVideos_,
+  ytPlaylist: ytPlaylist_,
 };
 
 // ---------------------------------------------------------------- dati
@@ -160,14 +172,33 @@ function updateTune_(req) {
   var t = req.tune || {};
   var row = find_('tunes', 'track_id', t.track_id);
   if (!row) throw new Error('Pezzo non trovato');
+  // titolo o artista cambiati: il video salvato non vale più
+  var renamed = (t.titolo != null && String(t.titolo) !== String(row.titolo)) ||
+                (t.artista != null && String(t.artista) !== String(row.artista));
   var vals = SHEETS.tunes.headers.map(function (h) {
     if (h === 'bpm') return num_(t.bpm);
+    if (h === 'youtube' && renamed) return '';
     if (h === 'generi') return cleanGenres_(t.generi);
     if (EDITABLE.indexOf(h) >= 0) return String(t[h] == null ? '' : t[h]);
     return row[h];
   });
   table_('tunes').getRange(row._row, 1, 1, vals.length).setValues([vals]);
   if (req.crate_ids) setTuneCrates_(t.track_id, req.crate_ids);
+  return all_();
+}
+
+/** Salva il video scelto per ogni pezzo: links = [{track_id, youtube}] (URL). */
+function saveLinks_(req) {
+  var sh = table_('tunes');
+  var head = sh.getRange(1, 1, 1, sh.getLastColumn()).getValues()[0].map(String);
+  var byId = {};
+  rows_('tunes').forEach(function (r) { byId[r.track_id] = r._row; });
+  (req.links || []).forEach(function (l) {
+    var row = byId[l.track_id];
+    if (!row) return;
+    var col = head.indexOf('youtube') + 1;
+    if (col && l.youtube != null) sh.getRange(row, col, 1, 1).setValues([[String(l.youtube)]]);
+  });
   return all_();
 }
 
@@ -411,6 +442,107 @@ function sameTitle_(a, b) {
   };
   var x = n(a), y = n(b);
   return !!x && !!y && (x === y || x.indexOf(y) === 0 || y.indexOf(x) === 0);
+}
+
+// ---------------------------------------------------------------- YouTube
+// Quote giornaliere di default: 100 ricerche, 10.000 unità per il resto
+// (crea playlist e aggiungi video: 50 unità l'uno, durate dei video: 1 unità ogni 50).
+
+function youtube_() {
+  if (typeof YouTube === 'undefined') {
+    throw new Error('YouTube non attivo nello script: in Apps Script aggiungi il servizio ' +
+      '"YouTube Data API v3", esegui autorizzaYouTube e crea una nuova versione del deployment');
+  }
+  return YouTube;
+}
+
+function ytError_(e) {
+  var m = String((e && e.message) || e);
+  if (/quota/i.test(m)) return 'Quota giornaliera di YouTube finita: riprova domani (si azzera alle 9 italiane)';
+  return 'YouTube: ' + m.slice(0, 200);
+}
+
+function isoSecs_(d) {
+  var m = /PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?/.exec(String(d || ''));
+  return m ? (Number(m[1] || 0) * 3600 + Number(m[2] || 0) * 60 + Number(m[3] || 0)) : 0;
+}
+
+function ytInfo_(ids) {
+  var out = {};
+  for (var i = 0; i < ids.length; i += 50) {
+    var r = youtube_().Videos.list('snippet,contentDetails', { id: ids.slice(i, i + 50).join(','), maxResults: 50 });
+    (r.items || []).forEach(function (v) {
+      out[v.id] = {
+        id: v.id,
+        title: v.snippet.title,
+        channel: v.snippet.channelTitle,
+        year: String(v.snippet.publishedAt || '').slice(0, 4),
+        dur: isoSecs_(v.contentDetails.duration),
+        url: 'https://www.youtube.com/watch?v=' + v.id,
+      };
+    });
+  }
+  return out;
+}
+
+/** Per ogni ricerca (queries = [testo]) restituisce {cands:[video]} oppure {error}. */
+function ytSearch_(req) {
+  var qs = req.queries || [];
+  var res = [];
+  var stop = null;
+  qs.forEach(function (q) {
+    if (stop) return res.push({ error: stop });
+    try {
+      var r = youtube_().Search.list('id', { q: String(q), type: 'video', maxResults: 8 });
+      res.push({ ids: (r.items || []).map(function (x) { return x.id.videoId; }).filter(String) });
+    } catch (e) {
+      if (/YouTube non attivo/.test(String(e.message))) throw e;
+      stop = ytError_(e);
+      res.push({ error: stop });
+    }
+  });
+  var all = [];
+  res.forEach(function (r) { if (r.ids) all = all.concat(r.ids); });
+  var info = all.length ? ytInfo_(all) : {};
+  return res.map(function (r) {
+    if (r.error) return { error: r.error };
+    return { cands: r.ids.map(function (id) { return info[id]; }).filter(Boolean) };
+  });
+}
+
+/** Dettagli (titolo, canale, durata) dei video già scelti in passato. */
+function ytVideos_(req) {
+  var info = ytInfo_((req.ids || []).map(String));
+  return (req.ids || []).map(function (id) { return info[id] || null; });
+}
+
+/** Crea una playlist privata con i video indicati, nell'ordine dato. */
+function ytPlaylist_(req) {
+  var ids = (req.ids || []).map(String).filter(String);
+  if (!ids.length) throw new Error('Nessun video da mettere nella playlist');
+  var pl;
+  try {
+    pl = youtube_().Playlists.insert({
+      snippet: { title: String(req.title || 'Crate').slice(0, 150), description: String(req.description || '').slice(0, 4900) },
+      status: { privacyStatus: 'private' },
+    }, 'snippet,status');
+  } catch (e) {
+    if (/YouTube non attivo/.test(String(e.message))) throw e;
+    throw new Error(ytError_(e));
+  }
+  var added = 0, error = '';
+  for (var i = 0; i < ids.length; i++) {
+    try {
+      youtube_().PlaylistItems.insert({
+        snippet: { playlistId: pl.id, resourceId: { kind: 'youtube#video', videoId: ids[i] } },
+      }, 'snippet');
+      added++;
+    } catch (e) {
+      error = ytError_(e);
+      if (/Quota/.test(error)) break;
+    }
+  }
+  return { url: 'https://www.youtube.com/playlist?list=' + pl.id, added: added, total: ids.length, error: error };
 }
 
 // ---------------------------------------------------------------- utilità foglio

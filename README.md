@@ -6,7 +6,7 @@ I dati stanno in un foglio Google, la web app si installa sul telefono Android.
 ```
 docs/           la web app (pubblicata con GitHub Pages)
 apps-script/    Code.gs, il "backend" da incollare nel foglio Google
-tests/e2e.js    test automatico con Google, Discogs e Deezer simulati
+tests/e2e.js    test automatico con Google, Discogs, Deezer e YouTube simulati
 ```
 
 ## 1. Token Discogs (2 minuti)
@@ -89,6 +89,31 @@ Per includerli entrambi, crea la crate con `disco, italo-disco`.
 L'app prova a prenderli da Deezer (prima per codice a barre, poi per artista + titolo, accettando solo
 titoli che corrispondono). Spesso non ci sono, soprattutto per i vinili: il tap tempo è il metodo affidabile.
 Batti almeno 8 colpi; ÷2 e ×2 correggono se hai battuto a metà o al doppio.
+
+### Playlist su YouTube
+In ogni crate, **♫ Crea playlist YouTube**: per ogni pezzo l'app cerca la versione del tuo disco
+e ti mostra cosa ha trovato prima di creare la playlist (privata, nell'ordine della crate, sul tuo account YouTube).
+
+Come sceglie la versione:
+- titolo e artista devono corrispondere;
+- se sul disco c'è scritta una versione (`Extended Mix`, `Dub`, `12" Version`, `Larry Levan Mix`…) cerca quella;
+- se non c'è scritto niente preferisce le versioni lunghe (extended, 12", club, disco mix), ma accetta
+  anche radio edit e 7"; scarta live, cover, karaoke e mix lunghi (album interi, DJ mix);
+- se Discogs conosce la durata del pezzo, vince il video con la durata più vicina (la prova più affidabile);
+- a parità, preferisce l'audio ufficiale (canali "… - Topic").
+
+Accanto a ogni pezzo puoi cambiare video dal menu (★ = molto probabile, righe gialle = da controllare,
+▶ per ascoltare). Il video scelto resta nel foglio (colonna `youtube` di All Tunes) e viene riproposto
+la volta dopo; se cambi titolo o artista del pezzo il link si cancella.
+
+Da fare una volta (3 minuti):
+1. Aggiorna `Code.gs` come al solito (incolla e salva).
+2. Nell'editor di Apps Script, a sinistra **Servizi (+)** → **YouTube Data API v3** → **Aggiungi**.
+3. Scegli la funzione **`autorizzaYouTube`** in alto e premi **Esegui**, accetta i permessi.
+4. **Esegui il deployment → Gestisci deployment → matita → Versione: Nuova versione**.
+
+YouTube permette **100 ricerche al giorno** (una per pezzo) e circa 200 video aggiunti a playlist al giorno.
+I pezzi già cercati una volta non vengono più cercati, quindi dalla seconda playlist in poi costa poco.
 
 ### Offline
 Le crate e All Tunes si consultano anche senza rete (copia salvata sul telefono).

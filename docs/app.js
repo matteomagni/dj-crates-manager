@@ -531,7 +531,8 @@ function openTuneEditor(id) {
     ${inOutFields(t)}
     ${manual.length ? `<label class="f">Crate manuali</label>
       <div class="chips">${manual.map((c) => `<label class="chip"><input type="checkbox" value="${esc(c.crate_id)}" ${mine.has(c.crate_id) ? 'checked' : ''}> ${esc(c.nome)}</label>`).join('')}</div>` : ''}
-    <div class="actions"><button class="btn small" data-a="disc">Apri disco</button></div>
+    <div class="actions">${t.youtube ? `<a class="btn small" href="${esc(t.youtube)}" target="_blank" rel="noopener">YouTube</a>` : ''}
+      <button class="btn small" data-a="disc">Apri disco</button></div>
     <div class="actions">
       <button class="btn danger" data-a="del">Elimina</button>
       <button class="btn" data-a="cancel">Annulla</button>
@@ -626,6 +627,206 @@ function openAddToCrate(ids, after) {
     if (after) after();
   }));
   $('#nc', m.el).addEventListener('keydown', (e) => { if (e.key === 'Enter') $('[data-a=ok]', m.el).click(); });
+}
+
+// ------------------------------------------------------------ playlist su YouTube
+
+/** Testo normalizzato per confrontare titoli: minuscolo, senza accenti, 12" → 12inch. */
+function normT(s) {
+  return String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    .replace(/[“”″]|''/g, '"').replace(/(\d+)\s*(?:"|-?\s*inch(?:es)?\b)/g, '$1inch')
+    .replace(/&/g, ' and ').replace(/[^a-z0-9]+/g, ' ').trim();
+}
+const words = (s) => normT(s).split(' ').filter((w) => w.length > 1);
+
+/** Titolo senza le indicazioni di versione: "Love Train (Extended Mix)" → "Love Train". */
+const baseTitle = (s) => String(s || '').replace(/\(.*?\)|\[.*?\]/g, ' ').replace(/\s+-\s+.*$/, '').replace(/\s+/g, ' ').trim() || String(s || '');
+/** Testo tra parentesi: "(Larry Levan Mix)" → "larry levan mix". */
+const parenText = (s) => (String(s || '').match(/\((.*?)\)|\[(.*?)\]/g) || []).map((x) => normT(x)).join(' ');
+
+/** Tipi di versione riconosciuti nei titoli. */
+const VERSIONS = {
+  long: /\b(extended|12inch|club (mix|version)|maxi|long (version|mix)|full (length|version)|disco (mix|version)|special (disco )?(mix|version)|original (mix|version)|album version|vocal mix)\b/,
+  short: /\b(radio (edit|mix|version)|7inch|single (edit|version|mix)|short (edit|version)|(?<!re )edit)\b/,
+  remix: /\b(remix|rmx|rework|re edit|reedit|bootleg|mashup)\b/,
+  dub: /\bdub\b/,
+  instr: /\b(instrumental|inst)\b/,
+  acap: /\b(a ?cappella|acapella)\b/,
+  live: /\b(live|concert|en vivo)\b/,
+  medley: /\b(medley|megamix|full album|nonstop|non stop|dj mix|mixed by|continuous mix)\b/,
+  bad: /\b(karaoke|cover|tribute|made famous|in the style of|8d|sped up|slowed|nightcore|reverb|lyrics?|tutorial|re recorded|rerecorded)\b/,
+};
+const versionsOf = (txt) => new Set(Object.keys(VERSIONS).filter((k) => VERSIONS[k].test(normT(txt))));
+
+const secs = (d) => {
+  const p = String(d || '').split(':').map(Number);
+  if (p.length < 2 || p.some(isNaN)) return 0;
+  return p.reduce((a, x) => a * 60 + x, 0);
+};
+const fmtDur = (s) => (s ? Math.floor(s / 60) + ':' + String(Math.round(s % 60)).padStart(2, '0') : '');
+
+/** Durata del pezzo sul disco (dalla tracklist di Discogs), in secondi. */
+function tuneDur(t) {
+  const d = state.data.discs.find((x) => x.disc_id === t.disc_id);
+  const tr = d && (d.tracks || []).find((x) => String(x.posizione) === String(t.posizione));
+  return tr ? secs(tr.durata) : 0;
+}
+function tuneYear(t) {
+  const d = state.data.discs.find((x) => x.disc_id === t.disc_id);
+  return d ? Number(String(d.anno).slice(0, 4)) || 0 : 0;
+}
+
+/**
+ * Quanto un video di YouTube somiglia al pezzo del disco.
+ * Titolo e artista devono corrispondere; poi conta la versione: quella scritta sul disco
+ * se c'è (Dub, Larry Levan Mix…), altrimenti preferisce quella lunga (extended, 12");
+ * radio edit e 7" vanno bene, live, cover, karaoke e mix lunghi no. Se Discogs dà la durata, vince il risultato con la durata più vicina.
+ */
+const GOOD = 35; // sotto questo punteggio il pezzo non entra da solo nella playlist
+function scoreCand(t, c) {
+  const base = words(baseTitle(t.titolo));
+  const cTitle = normT(c.title);
+  const cAll = normT([c.title, c.artist, c.channel].join(' '));
+  if (!base.length) return -100;
+  const hit = base.filter((w) => cTitle.includes(w)).length / base.length;
+  let s = hit === 1 ? 40 : 60 * hit - 30;
+  const arts = words(String(t.artista).split(/,|&| feat\.? | ft\.? | and | vs\.? /i)[0]);
+  const aHit = arts.length ? arts.filter((w) => cAll.includes(w)).length / arts.length : 1;
+  s += aHit >= 0.5 ? 25 : -25;
+  // la versione scritta sul disco
+  const want = versionsOf(t.titolo);
+  const have = versionsOf(c.title.replace(/\[?(official|audio|video|hq|hd|remaster(ed)?)[^\])]*\]?/gi, ' '));
+  const pt = words(parenText(t.titolo)).filter((w) => !['mix', 'version', 'the', 'original'].includes(w));
+  const ptHit = pt.length > 0 && pt.filter((w) => cTitle.includes(w)).length / pt.length >= 0.6;
+  if (pt.length) s += ptHit ? 30 : -10; // es. "(Larry Levan Mix)": quel mix e non un altro
+  // radio edit e 7" non sono scartati: valgono come una versione qualsiasi
+  const pen = { long: 15, short: 0, remix: -20, dub: -15, instr: -15, acap: -30, live: -35, medley: -50, bad: -70 };
+  Object.keys(pen).forEach((k) => {
+    if (want.has(k)) s += have.has(k) ? 20 : (k === 'long' ? -10 : -15);
+    else if (have.has(k) && !(ptHit && ['long', 'remix', 'dub'].includes(k))) s += pen[k];
+  });
+  // live, cover, karaoke e mix lunghi: scartati anche se la durata torna (si possono scegliere a mano)
+  if (['live', 'bad', 'medley'].some((k) => have.has(k) && !want.has(k))) return Math.min(Math.round(s), GOOD - 50);
+  // la durata del disco, se la conosciamo
+  const target = tuneDur(t);
+  if (c.dur) {
+    if (target) {
+      const d = Math.abs(c.dur - target);
+      s += d <= 8 ? 30 : d <= 20 ? 20 : d <= 45 ? 8 : -Math.min(40, d / 8);
+    } else if (!want.has('short')) {
+      s += Math.max(-10, Math.min(12, (c.dur - 240) / 30)); // senza durata: meglio la più lunga
+    }
+    if (c.dur > 900 && (!target || target < 600)) s -= 50;   // album interi, mixati
+  }
+  const y = tuneYear(t);
+  if (y && c.year) { const d = Math.abs(Number(c.year) - y); s += d === 0 ? 8 : d <= 2 ? 4 : 0; }
+  if (c.channel && / - topic$/i.test(c.channel)) s += 10;  // audio ufficiale su YouTube
+  if (/official (music )?video|videoclip/i.test(c.title)) s -= 5; // spesso montato più corto
+  return Math.round(s);
+}
+
+// ---------- YouTube (tramite lo script, con l'account Google del foglio)
+
+const ytIdOf = (url) => (String(url || '').match(/(?:v=|youtu\.be\/)([\w-]{11})/) || [])[1] || '';
+const ytQuery = (t) => `${String(t.artista).split(/,|&/)[0].trim()} ${t.titolo}`;
+
+/** Bottone "Playlist YouTube" di una crate: cerca le versioni, le fa controllare, crea la playlist. */
+function openPlaylist(c, list) {
+  const m = modal(`
+    <h2>Playlist YouTube da “${esc(c.nome)}”</h2>
+    <div id="pl-body"><p class="hint">Cerco le versioni dei tuoi dischi…</p></div>
+    <div class="actions"><button class="btn" data-a="cancel">Chiudi</button></div>`, 'pl');
+  m.el.addEventListener('click', (e) => { if (e.target.closest('[data-a=cancel]')) m.close(); });
+  safe(async () => {
+    try { await plSearch(m, c, list); } catch (e) { m.close(); throw e; }
+  });
+}
+
+async function plSearch(m, c, list) {
+  if (!list.length) throw new Error('La crate è vuota');
+  const rows = list.map((t) => ({ t, cands: [], pick: -1, err: '' }));
+  // i video scelti in passato non si cercano di nuovo: le ricerche su YouTube sono 100 al giorno
+  const saved = rows.filter((r) => ytIdOf(r.t.youtube));
+  const todo = rows.filter((r) => !ytIdOf(r.t.youtube));
+  try {
+    if (saved.length) {
+      busy('Recupero i video già scelti…');
+      const info = await api('ytVideos', { ids: saved.map((r) => ytIdOf(r.t.youtube)) });
+      saved.forEach((r, i) => { if (info[i]) r.cands = [info[i]]; else todo.push(r); });
+    }
+    for (let i = 0; i < todo.length; i += 10) {
+      busy(`Cerco su YouTube… ${Math.min(i + 10, todo.length)}/${todo.length}`);
+      const chunk = todo.slice(i, i + 10);
+      const res = await api('ytSearch', { queries: chunk.map((r) => ytQuery(r.t)) });
+      chunk.forEach((r, j) => { r.cands = res[j].cands || []; r.err = res[j].error || ''; });
+      if (res.some((x) => x.error)) { toast(res.find((x) => x.error).error, true); todo.slice(i + 10).forEach((r) => { r.err = 'non cercato'; }); break; }
+    }
+  } finally { busy(false); }
+  rows.forEach((r) => {
+    r.cands.forEach((x) => { x.score = scoreCand(r.t, x); });
+    const s = ytIdOf(r.t.youtube);
+    r.cands.sort((a, b) => (b.id === s) - (a.id === s) || b.score - a.score);
+    r.saved = !!s && r.cands[0] && r.cands[0].id === s;
+    r.pick = r.cands.length && (r.saved || r.cands[0].score >= GOOD) ? 0 : -1;
+  });
+  plReview(m, c, rows);
+}
+
+function plReview(m, c, rows) {
+  const opt = (x, i, r) => `<option value="${i}" ${r.pick === i ? 'selected' : ''}>${esc(
+    [x.title, x.channel, fmtDur(x.dur)].filter(Boolean).join(' · '))}${x.score >= GOOD + 30 ? ' ★' : ''}</option>`;
+  const body = $('#pl-body', m.el);
+  const draw = () => {
+    const n = rows.filter((r) => r.pick >= 0).length;
+    body.innerHTML = `
+      <p class="hint">★ = versione molto probabile. Controlla le righe gialle: lì non ho trovato una versione sicura.
+        Tocca ▶ per ascoltare.</p>
+      <ul class="pl-rows">${rows.map((r, i) => {
+        const x = r.cands[r.pick];
+        const warn = r.pick < 0 || (!r.saved && x.score < GOOD + 30);
+        const d = tuneDur(r.t);
+        return `<li class="${warn ? 'warn' : ''}" data-i="${i}">
+          <div class="l1">${r.t.posizione ? `<span class="pos">${esc(r.t.posizione)}</span>` : ''}<span class="title">${esc(r.t.titolo)}</span>
+            <span class="artist">${esc(r.t.artista)}${d ? ' · ' + fmtDur(d) : ''}</span></div>
+          <div class="row">
+            <select class="grow" aria-label="Versione per ${esc(r.t.titolo)}">${r.cands.map((x, k) => opt(x, k, r)).join('')}
+              <option value="-1" ${r.pick < 0 ? 'selected' : ''}>${r.cands.length ? '— non mettere —' : (r.err ? '— ' + esc(r.err) + ' —' : '— non trovato —')}</option></select>
+            ${x ? `<a class="btn small" href="${esc(x.url)}" target="_blank" rel="noopener" aria-label="Ascolta">▶</a>` : ''}
+          </div>${r.saved && r.pick === 0 ? '<div class="r">scelta salvata l\'ultima volta</div>' : ''}</li>`;
+      }).join('')}</ul>
+      <label class="f">Nome della playlist</label>
+      <input type="text" id="pl-name" value="${esc(state.plName || c.nome)}">
+      <button class="btn primary big" id="pl-go" ${n ? '' : 'disabled'} style="margin-top:12px">Crea playlist su YouTube (${n})</button>
+      <p class="hint">La playlist è privata. Le versioni scelte restano salvate nel foglio (colonna youtube) per la prossima volta.</p>`;
+  };
+  draw();
+  body.onchange = (e) => {
+    const li = e.target.closest('li[data-i]');
+    if (!li || e.target.tagName !== 'SELECT') return;
+    rows[Number(li.dataset.i)].pick = Number(e.target.value);
+    state.plName = $('#pl-name', m.el).value;
+    draw();
+  };
+  body.onclick = (e) => {
+    if (e.target.id === 'pl-go') safe(() => plCreate(m, c, rows, $('#pl-name', m.el).value.trim() || c.nome));
+  };
+}
+
+async function plCreate(m, c, rows, title) {
+  const chosen = rows.filter((r) => r.pick >= 0).map((r) => ({ t: r.t, x: r.cands[r.pick] }));
+  busy('Creo la playlist su YouTube…');
+  let r;
+  try {
+    r = await api('ytPlaylist', { title, description: `Dalla crate “${c.nome}” di DJ Crates Manager`, ids: chosen.map((x) => x.x.id) });
+  } finally { busy(false); }
+  state.plName = '';
+  // ricorda le versioni scelte (se non riesce, pazienza: la playlist c'è già)
+  const links = chosen.filter((x) => x.x.url !== x.t.youtube).map((x) => ({ track_id: x.t.track_id, youtube: x.x.url }));
+  if (links.length) api('saveLinks', { links }).then(setData).catch(() => {});
+  $('#pl-body', m.el).innerHTML = `
+    <p><b>Playlist “${esc(title)}” creata</b> con ${r.added} video.</p>
+    ${r.added < r.total ? `<p class="hint">Aggiunti ${r.added} video su ${r.total}. ${esc(r.error)}</p>` : ''}
+    <a class="btn primary big" id="pl-open" href="${esc(r.url)}" target="_blank" rel="noopener">Apri su YouTube</a>`;
 }
 
 // ------------------------------------------------------------ viste
@@ -753,6 +954,7 @@ function renderCrate(id) {
       ${manual ? '<button class="btn small primary" id="add">+ Pezzi</button>' : ''}
       <button class="btn small danger" id="del" aria-label="Elimina crate">Elimina</button>
     </div>
+    <button class="btn pl-btn" id="pl">♫ Crea playlist YouTube</button>
     <div id="list"></div>`;
   $('#back').addEventListener('click', () => { location.hash = '#crates'; });
   $('#del').addEventListener('click', () => safe(async () => {
@@ -762,6 +964,8 @@ function renderCrate(id) {
     location.hash = '#crates';
   }));
   if (manual) $('#add').addEventListener('click', () => openPicker(c));
+  const plList = () => filterSort(crateTunes(c), '', (state.lists['crate:' + id] || {}).desc);
+  $('#pl').addEventListener('click', () => openPlaylist(c, plList()));
   mountList($('#list'), 'crate:' + id, () => crateTunes(c), {
     onRow: openTuneEditor,
     extra: (t) => crateBtn(t) + (manual ? '<button class="btn small x" data-act="rm" aria-label="Togli dalla crate">✕</button>' : ''),
