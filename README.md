@@ -57,6 +57,10 @@ Ogni modifica pubblicata in `docs/` sul branch master aggiorna l'app.
   spunta solo i pezzi che suonerai → correggi titolo, artista, generi, BPM (tap tempo) → salva.
 - **All Tunes**: tutti i pezzi, ricerca testuale, ordinati per BPM crescente (tocca "BPM ↑" per invertire).
   Tocca un pezzo per modificarlo, eliminarlo, metterlo in crate manuali o riaprire il suo disco.
+  - **+** accanto a ogni pezzo: lo metti in una o più crate manuali, o in una crate nuova creata al volo.
+    Se il pezzo è già in qualche crate il bottone mostra quante (es. ✓2); togli la spunta per toglierlo.
+  - **☑ Seleziona**: tocca più pezzi (o "Tutti", che segue la ricerca) e poi **Aggiungi a crate**
+    per metterli tutti insieme in una crate esistente o nuova.
 - **Crates**:
   - *dinamica*: tutti i pezzi con almeno uno dei generi indicati, anche quelli aggiunti in futuro;
   - *manuale*: aggiungi i pezzi uno a uno con "+ Pezzi".
