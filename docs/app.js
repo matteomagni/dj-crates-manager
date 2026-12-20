@@ -133,20 +133,19 @@ function filterSort(list, q, desc) {
   return out;
 }
 
-function chips(generi) {
-  return splitG(generi).map((g) => `<span class="chip">${esc(g)}</span>`).join('');
+function tags(generi) {
+  return splitG(generi).map((g) => `<span class="tag">${esc(g)}</span>`).join('');
 }
 
 function tuneRow(t, extra = '') {
   const b = fmtBpm(t.bpm);
   return `<li class="tune" data-id="${esc(t.track_id)}">
-    <div class="bpm ${b ? '' : 'none'}">${b || '–'}</div>
     <div class="info">
-      <div class="title">${esc(t.titolo)}</div>
-      <div class="artist">${esc(t.artista)}</div>
-      <div class="meta">${chips(t.generi)}<span>${esc(t.posizione)} · ${esc(t.disco)}</span></div>
+      <div class="l1"><span class="title">${esc(t.titolo)}</span><span class="artist">${esc(t.artista)}</span></div>
+      <div class="l2">${tags(t.generi)}${esc(t.posizione)} · ${esc(t.disco)}</div>
       ${t.in || t.out ? `<div class="inout">${t.in ? `<span><b>IN</b> ${esc(t.in)}</span>` : ''}${t.out ? `<span><b>OUT</b> ${esc(t.out)}</span>` : ''}</div>` : ''}
-    </div>${extra}</li>`;
+    </div>
+    <div class="bpm ${b ? '' : 'none'}">${b || '–'}</div>${extra}</li>`;
 }
 
 /**
