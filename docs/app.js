@@ -179,7 +179,7 @@ function tuneRow(t, extra = '') {
  * Lista di pezzi con ricerca testuale e ordinamento per BPM (crescente di default).
  * key: identifica la lista per ricordare ricerca e ordinamento.
  */
-function mountList(root, key, getList, { extra, onRow, onExtra, emptyMsg } = {}) {
+function mountList(root, key, getList, { extra, onRow, onExtra, emptyMsg, hint } = {}) {
   const st = state.lists[key] || (state.lists[key] = { q: '', desc: false });
   root.innerHTML = `
     <div class="toolbar">
@@ -192,7 +192,7 @@ function mountList(root, key, getList, { extra, onRow, onExtra, emptyMsg } = {})
   const draw = () => {
     const all = getList();
     const list = filterSort(all, st.q, st.desc);
-    $('.count', root).textContent = st.q ? `${list.length} di ${all.length} pezzi` : `${all.length} pezzi`;
+    $('.count', root).textContent = (st.q ? `${list.length} di ${all.length} pezzi` : `${all.length} pezzi`) + (hint && all.length ? ' · ' + hint : '');
     ul.innerHTML = list.length
       ? list.map((t) => tuneRow(t, extra ? extra(t) : '')).join('')
       : `<li class="empty">${esc(st.q ? 'Nessun pezzo corrisponde alla ricerca' : (emptyMsg || 'Nessun pezzo'))}</li>`;
@@ -947,77 +947,266 @@ async function plCreate(m, c, rows, title) {
     <a class="btn primary big" id="pl-open" href="${esc(r.url)}" target="_blank" rel="noopener">Apri su YouTube</a>`;
 }
 
+// ------------------------------------------------------------ gesti sulle liste
+
+/*
+ * Dopo uno swipe o una pressione lunga il browser può generare un click (soprattutto col dito),
+ * anche su una riga appena ridisegnata: lo si scarta. Il "fantasma" vale fino a poco dopo
+ * che il dito si alza.
+ */
+let ghost = false, ghostTimer;
+const eatClickSoon = () => { ghost = true; clearTimeout(ghostTimer); ghostTimer = setTimeout(() => { ghost = false; }, 400); };
+document.addEventListener('click', (e) => {
+  if (!ghost) return;
+  ghost = false;
+  e.stopImmediatePropagation();
+  e.preventDefault();
+}, true);
+['pointerup', 'pointercancel'].forEach((t) => document.addEventListener(t, () => { if (ghost) eatClickSoon(); }));
+
+/**
+ * Swipe a sinistra e pressione lunga sulle righe di una lista.
+ * onSwipe(id): riga trascinata a sinistra oltre la soglia. onLong(id): dito fermo per mezzo secondo.
+ */
+function gestures(ul, rowSel, { onSwipe, onLong } = {}) {
+  const LONG_MS = 500, MOVE = 10, SWIPE = 90;
+  let g = null; // gesto in corso
+  const reset = () => {
+    if (!g) return;
+    clearTimeout(g.timer);
+    g.li.classList.remove('swiping', 'armed');
+    g.li.style.transform = '';
+    g = null;
+  };
+  ul.addEventListener('pointerdown', (e) => {
+    const li = e.target.closest(rowSel);
+    if (!li || e.button > 0 || e.target.closest('button, input, a')) return;
+    g = { li, id: li.dataset.id, x: e.clientX, y: e.clientY, dx: 0, swiping: false };
+    if (onLong) {
+      g.timer = setTimeout(() => {
+        if (!g || g.swiping) return;
+        const id = g.id;
+        reset();
+        ghost = true; // il click che arriva quando il dito si alza non deve contare
+        if (navigator.vibrate) navigator.vibrate(30);
+        onLong(id);
+      }, LONG_MS);
+    }
+  });
+  ul.addEventListener('pointermove', (e) => {
+    if (!g) return;
+    const dx = e.clientX - g.x, dy = e.clientY - g.y;
+    if (!g.swiping) {
+      if (Math.abs(dx) < MOVE && Math.abs(dy) < MOVE) return;
+      clearTimeout(g.timer);
+      if (!onSwipe || dx > 0 || Math.abs(dy) > Math.abs(dx)) { g = null; return; } // scorrimento normale
+      g.swiping = true;
+      g.li.classList.add('swiping');
+    }
+    g.dx = Math.min(0, dx);
+    g.li.style.transform = `translateX(${g.dx}px)`;
+    g.li.classList.toggle('armed', g.dx < -SWIPE);
+  });
+  ul.addEventListener('pointerup', () => {
+    if (!g) return;
+    const fire = g.swiping && g.dx < -SWIPE;
+    const id = g.id;
+    if (g.swiping) eatClickSoon();
+    reset();
+    if (fire) setTimeout(() => onSwipe(id), 0);
+  });
+  ul.addEventListener('pointercancel', reset);
+  ul.addEventListener('contextmenu', (e) => { if (e.target.closest(rowSel)) e.preventDefault(); });
+}
+
+// ------------------------------------------------------------ selezione multipla
+
+/** Selezione multipla attiva: { key, ids: Set } oppure null. Una sola lista alla volta. */
+const selOf = (key) => (state.sel && state.sel.key === key ? state.sel.ids : null);
+const startSel = (key, id, redraw) => { state.sel = { key, ids: new Set([id]) }; redraw(); };
+const endSel = () => { state.sel = null; };
+
+/** Esegue un'azione su più elementi uno alla volta, mostrando l'avanzamento. */
+async function writeEach(ids, action, payload, verb) {
+  let i = 0;
+  for (const id of ids) {
+    i++;
+    await write(action, payload(id), ids.length > 1 ? `${verb} ${i} di ${ids.length}…` : `${verb}…`);
+  }
+}
+
+/**
+ * Lista di pezzi con swipe (elimina) e pressione lunga (selezione multipla).
+ * swipe: { run(id) } azione dello swipe, già con conferma.
+ * actions: bottoni mostrati sotto la lista durante la selezione: { id, label, cls, run(ids) }.
+ */
+function pieceList(root, key, getList, { extra, onExtra, onRow, swipe, actions, emptyMsg, rerender }) {
+  const sel = selOf(key);
+  root.innerHTML = `
+    ${sel ? `<div class="row sel-head">
+        <button class="btn small" id="sel-all">Tutti</button>
+        <span class="hint grow" id="sel-n"></span>
+        <button class="btn small" id="sel-off">Fine</button></div>` : ''}
+    <div class="piece-list"></div>
+    ${sel ? `<div class="sel-bar">${actions.map((a) => `<button class="btn ${a.cls || ''}" data-sa="${a.id}" disabled>${esc(a.label)}</button>`).join('')}</div>` : ''}`;
+  const listEl = $('.piece-list', root);
+  if (!sel) {
+    mountList(listEl, key, getList, {
+      extra, onExtra, onRow, emptyMsg, hint: 'tieni premuto per selezionare, scorri a sinistra per eliminare',
+    });
+    gestures($('.tunes', listEl), '.tune', {
+      onSwipe: (id) => swipe.run(id),
+      onLong: (id) => startSel(key, id, rerender),
+    });
+    return;
+  }
+  const upd = () => {
+    $('#sel-n', root).textContent = sel.size ? `${sel.size} selezionati` : 'Tocca i pezzi da scegliere';
+    actions.forEach((a) => {
+      const b = $(`[data-sa="${a.id}"]`, root);
+      b.disabled = !sel.size;
+      b.textContent = `${a.label} (${sel.size})`;
+    });
+  };
+  const toggle = (tid, on) => { if (on) sel.add(tid); else sel.delete(tid); upd(); };
+  const redraw = mountList(listEl, key, getList, {
+    extra: (t) => `<input type="checkbox" data-act="pick" ${sel.has(t.track_id) ? 'checked' : ''} aria-label="Scegli">`,
+    onRow: (tid) => {
+      const cb = $(`.tune[data-id="${CSS.escape(tid)}"] input`, listEl);
+      cb.checked = !cb.checked;
+      toggle(tid, cb.checked);
+    },
+    onExtra: (tid, act, cb) => toggle(tid, cb.checked),
+    emptyMsg,
+  });
+  $('#sel-all', root).addEventListener('click', () => {
+    const st = state.lists[key];
+    const shown = filterSort(getList(), st.q, st.desc).map((t) => t.track_id);
+    const allOn = shown.length && shown.every((id) => sel.has(id));
+    shown.forEach((id) => (allOn ? sel.delete(id) : sel.add(id)));
+    redraw(); upd();
+  });
+  $('#sel-off', root).addEventListener('click', () => { endSel(); rerender(); });
+  actions.forEach((a) => $(`[data-sa="${a.id}"]`, root).addEventListener('click', () => a.run([...sel])));
+  upd();
+}
+
+const tuneName = (id) => (state.data.tunes.find((t) => t.track_id === id) || {}).titolo || 'pezzo';
+
+/** Elimina pezzi da All Tunes (e quindi da tutte le crate), dopo conferma. */
+function deleteTunes(ids, after) {
+  return safe(async () => {
+    const msg = ids.length === 1
+      ? `Eliminare “${tuneName(ids[0])}” da All Tunes e da tutte le crate?`
+      : `Eliminare ${ids.length} pezzi da All Tunes e da tutte le crate?`;
+    if (!confirm(msg)) return;
+    await writeEach(ids, 'deleteTune', (id) => ({ track_id: id }), 'Elimino');
+    endSel();
+    toast(ids.length === 1 ? 'Pezzo eliminato' : `${ids.length} pezzi eliminati`);
+    after();
+  });
+}
+
+/** Toglie pezzi da una crate manuale (restano in All Tunes), dopo conferma. */
+function removeFromCrate(c, ids, after) {
+  return safe(async () => {
+    const what = ids.length === 1 ? `“${tuneName(ids[0])}”` : `${ids.length} pezzi`;
+    if (!confirm(`Togliere ${what} dalla crate “${c.nome}”? Resta${ids.length === 1 ? '' : 'no'} in All Tunes.`)) return;
+    await writeEach(ids, 'removeFromCrate', (id) => ({ crate_id: c.crate_id, track_id: id }), 'Tolgo');
+    endSel();
+    toast(ids.length === 1 ? 'Tolto dalla crate' : `${ids.length} pezzi tolti dalla crate`);
+    after();
+  });
+}
+
+/** Elimina crate (i pezzi restano in All Tunes), dopo conferma. */
+function deleteCrates(ids, after) {
+  return safe(async () => {
+    const name = (id) => (state.data.crates.find((c) => c.crate_id === id) || {}).nome;
+    const msg = ids.length === 1
+      ? `Eliminare la crate “${name(ids[0])}”? I pezzi restano in All Tunes.`
+      : `Eliminare ${ids.length} crate? I pezzi restano in All Tunes.`;
+    if (!confirm(msg)) return;
+    await writeEach(ids, 'deleteCrate', (id) => ({ crate_id: id }), 'Elimino');
+    endSel();
+    toast(ids.length === 1 ? 'Crate eliminata' : `${ids.length} crate eliminate`);
+    after();
+  });
+}
+
 // ------------------------------------------------------------ viste
 
 function renderTunes() {
   setTitle('All Tunes');
   const v = $('#view');
-  const sel = state.tunesSel; // null = selezione multipla spenta, altrimenti Set di track_id
-  v.innerHTML = `
-    <div class="row sel-head">
-      ${sel ? `<button class="btn small" id="sel-all">Tutti</button>
-        <span class="hint grow" id="sel-n"></span>
-        <button class="btn small" id="sel-off">Fine</button>`
-      : `<span class="grow"></span><button class="btn small" id="sel-on">☑ Seleziona</button>`}
-    </div>
-    <div class="g-filter" id="gf"></div>
-    <div id="list"></div>
-    ${sel ? '<div class="sel-bar"><button class="btn primary big" id="sel-add" disabled>Aggiungi a crate</button></div>' : ''}`;
-  const done = () => { state.tunesSel = null; renderTunes(); };
-  let redraw;
-  const tunes = genreFilter($('#gf'), 'all', () => state.data.tunes, () => redraw());
-  if (!sel) {
-    $('#sel-on').addEventListener('click', () => { state.tunesSel = new Set(); renderTunes(); });
-    redraw = mountList($('#list'), 'all', tunes, {
-      extra: crateBtn,
-      onExtra: (tid) => openAddToCrate([tid], redraw),
-      onRow: openTuneEditor,
-      emptyMsg: 'Ancora nessun pezzo: aggiungi il primo disco dalla scheda Aggiungi',
-    });
-    return;
-  }
-  const upd = () => {
-    $('#sel-n').textContent = sel.size ? `${sel.size} selezionati` : 'Tocca i pezzi da scegliere';
-    $('#sel-add').disabled = !sel.size;
-    $('#sel-add').textContent = `Aggiungi a crate (${sel.size})`;
-  };
-  const toggle = (tid, on) => { if (on) sel.add(tid); else sel.delete(tid); upd(); };
-  redraw = mountList($('#list'), 'all', tunes, {
-    extra: (t) => `<input type="checkbox" data-act="pick" ${sel.has(t.track_id) ? 'checked' : ''} aria-label="Scegli">`,
-    onRow: (tid) => {
-      const cb = $(`.tune[data-id="${CSS.escape(tid)}"] input`, v);
-      cb.checked = !cb.checked;
-      toggle(tid, cb.checked);
-    },
-    onExtra: (tid, act, cb) => toggle(tid, cb.checked),
+  const again = () => renderTunes();
+  v.innerHTML = '<div class="g-filter" id="gf"></div><div id="list"></div>';
+  const tunes = genreFilter($('#gf'), 'all', () => state.data.tunes, again);
+  pieceList($('#list'), 'all', tunes, {
+    extra: crateBtn,
+    onExtra: (tid) => openAddToCrate([tid], again),
+    onRow: openTuneEditor,
+    swipe: { run: (id) => deleteTunes([id], again) },
+    actions: [
+      { id: 'add', label: 'Aggiungi a crate', cls: 'primary', run: (ids) => openAddToCrate(ids, () => { endSel(); again(); }) },
+      { id: 'del', label: 'Elimina', cls: 'danger', run: (ids) => deleteTunes(ids, again) },
+    ],
     emptyMsg: 'Ancora nessun pezzo: aggiungi il primo disco dalla scheda Aggiungi',
+    rerender: again,
   });
-  $('#sel-all').addEventListener('click', () => {
-    const st = state.lists.all;
-    const shown = filterSort(tunes(), st.q, st.desc).map((t) => t.track_id);
-    const allOn = shown.length && shown.every((id) => sel.has(id));
-    shown.forEach((id) => (allOn ? sel.delete(id) : sel.add(id)));
-    redraw(); upd();
-  });
-  $('#sel-off').addEventListener('click', done);
-  $('#sel-add').addEventListener('click', () => openAddToCrate([...sel], done));
-  upd();
 }
 
 function renderCrates() {
   setTitle('Crates');
   const v = $('#view');
   const cs = state.data.crates;
+  const sel = selOf('crates');
+  const again = () => renderCrates();
   v.innerHTML = `
-    <button class="btn primary big" id="new">+ Nuova crate</button>
+    ${sel ? `<div class="row sel-head">
+        <button class="btn small" id="sel-all">Tutte</button>
+        <span class="hint grow" id="sel-n"></span>
+        <button class="btn small" id="sel-off">Fine</button></div>`
+      : '<button class="btn primary big" id="new">+ Nuova crate</button>'}
     <h3>Le tue crate</h3>
     ${cs.length ? `<ul class="crates">${cs.map((c) => `
       <li data-id="${esc(c.crate_id)}">
+        ${sel ? `<input type="checkbox" ${sel.has(c.crate_id) ? 'checked' : ''} aria-label="Scegli">` : ''}
         <div class="n">${esc(c.nome)}<br><span class="r">${c.tipo === 'dinamica' ? 'Dinamica: ' + esc(c.regola) : 'Manuale'}</span></div>
-        <div class="c">${crateTunes(c).length}</div></li>`).join('')}</ul>`
-      : '<div class="empty">Nessuna crate. Creane una dinamica (per genere) o manuale.</div>'}`;
-  $('#new').addEventListener('click', openNewCrate);
-  $$('.crates li').forEach((li) => li.addEventListener('click', () => { location.hash = '#crate/' + li.dataset.id; }));
+        <div class="c">${crateTunes(c).length}</div></li>`).join('')}</ul>
+      ${sel ? '' : '<p class="count">Tieni premuto per selezionare, scorri a sinistra per eliminare</p>'}`
+      : '<div class="empty">Nessuna crate. Creane una dinamica (per genere) o manuale.</div>'}
+    ${sel ? '<div class="sel-bar"><button class="btn danger" id="sel-del" disabled>Elimina</button></div>' : ''}`;
+  if (!sel) {
+    $('#new').addEventListener('click', openNewCrate);
+    $$('.crates li').forEach((li) => li.addEventListener('click', () => { location.hash = '#crate/' + li.dataset.id; }));
+    if (cs.length) {
+      gestures($('.crates'), 'li', {
+        onSwipe: (id) => deleteCrates([id], again),
+        onLong: (id) => startSel('crates', id, again),
+      });
+    }
+    return;
+  }
+  const upd = () => {
+    $('#sel-n').textContent = sel.size ? `${sel.size} selezionate` : 'Tocca le crate da scegliere';
+    $('#sel-del').disabled = !sel.size;
+    $('#sel-del').textContent = `Elimina (${sel.size})`;
+  };
+  $$('.crates li').forEach((li) => li.addEventListener('click', (e) => {
+    const cb = $('input', li);
+    if (e.target !== cb) cb.checked = !cb.checked;
+    if (cb.checked) sel.add(li.dataset.id); else sel.delete(li.dataset.id);
+    upd();
+  }));
+  $('#sel-all').addEventListener('click', () => {
+    const allOn = cs.every((c) => sel.has(c.crate_id));
+    cs.forEach((c) => (allOn ? sel.delete(c.crate_id) : sel.add(c.crate_id)));
+    again();
+  });
+  $('#sel-off').addEventListener('click', () => { endSel(); again(); });
+  $('#sel-del').addEventListener('click', () => deleteCrates([...sel], again));
+  upd();
 }
 
 function openNewCrate() {
@@ -1099,19 +1288,25 @@ function renderCrate(id) {
       ${esc(todo)}`;
   }
   $('#pl').addEventListener('click', () => openPlaylist(c, plList(), () => renderCrate(id)));
-  let redrawList;
-  const shown = genreFilter($('#gf'), 'crate:' + id, () => crateTunes(c), () => redrawList());
-  redrawList = mountList($('#list'), 'crate:' + id, shown, {
+  const again = () => renderCrate(id);
+  const shown = genreFilter($('#gf'), 'crate:' + id, () => crateTunes(c), again);
+  pieceList($('#list'), 'crate:' + id, shown, {
     onRow: openTuneEditor,
     extra: (t) => crateBtn(t) + (manual ? '<button class="btn small x" data-act="rm" aria-label="Togli dalla crate">✕</button>' : ''),
     onExtra: (tid, act) => {
-      if (act === 'crate') return openAddToCrate([tid], () => renderCrate(id));
-      safe(async () => {
-        await write('removeFromCrate', { crate_id: id, track_id: tid }, 'Tolgo…');
-        renderCrate(id);
-      });
+      if (act === 'crate') return openAddToCrate([tid], again);
+      removeFromCrate(c, [tid], again);
     },
+    // in una crate manuale lo swipe toglie il pezzo dalla crate; in una dinamica (per genere) lo elimina da All Tunes
+    swipe: { run: (tid) => (manual ? removeFromCrate(c, [tid], again) : deleteTunes([tid], again)) },
+    actions: [
+      { id: 'add', label: 'Aggiungi a crate', cls: 'primary', run: (ids) => openAddToCrate(ids, () => { endSel(); again(); }) },
+      manual
+        ? { id: 'del', label: 'Togli dalla crate', cls: 'danger', run: (ids) => removeFromCrate(c, ids, again) }
+        : { id: 'del', label: 'Elimina', cls: 'danger', run: (ids) => deleteTunes(ids, again) },
+    ],
     emptyMsg: manual ? 'Crate vuota: tocca “+ Pezzi” per aggiungerne' : 'Nessun pezzo con questi generi',
+    rerender: again,
   });
 }
 
@@ -1196,7 +1391,7 @@ function route() {
   const tab = view === 'crate' ? 'crates' : view;
   $$('.tabs a').forEach((a) => a.classList.toggle('on', a.dataset.tab === tab));
   window.scrollTo(0, 0);
-  if (view !== 'tunes') state.tunesSel = null; // uscendo da All Tunes la selezione multipla si spegne
+  endSel(); // cambiando vista la selezione multipla si spegne
   if (view === 'tunes') renderTunes();
   else if (view === 'crates') renderCrates();
   else if (view === 'crate') renderCrate(decodeURIComponent(arg || ''));
