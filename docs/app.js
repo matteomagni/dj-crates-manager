@@ -680,9 +680,10 @@ function tuneYear(t) {
 /**
  * Quanto un risultato (Spotify o YouTube) somiglia al pezzo del disco.
  * Titolo e artista devono corrispondere; poi conta la versione: quella scritta sul disco
- * se c'è (Dub, Larry Levan Mix…), altrimenti la più lunga (extended, 12"), mai radio edit,
- * live, cover o karaoke. Se Discogs dà la durata, vince il risultato con la durata più vicina.
+ * se c'è (Dub, Larry Levan Mix…), altrimenti preferisce quella lunga (extended, 12");
+ * radio edit e 7" vanno bene, live, cover, karaoke e mix lunghi no. Se Discogs dà la durata, vince il risultato con la durata più vicina.
  */
+const GOOD = 35; // sotto questo punteggio il pezzo non entra da solo nella playlist
 function scoreCand(t, c) {
   const base = words(baseTitle(t.titolo));
   const cTitle = normT(c.title);
@@ -699,11 +700,14 @@ function scoreCand(t, c) {
   const pt = words(parenText(t.titolo)).filter((w) => !['mix', 'version', 'the', 'original'].includes(w));
   const ptHit = pt.length > 0 && pt.filter((w) => cTitle.includes(w)).length / pt.length >= 0.6;
   if (pt.length) s += ptHit ? 30 : -10; // es. "(Larry Levan Mix)": quel mix e non un altro
-  const pen = { long: 15, short: -25, remix: -20, dub: -15, instr: -15, acap: -30, live: -35, medley: -50, bad: -70 };
+  // radio edit e 7" non sono scartati: valgono come una versione qualsiasi
+  const pen = { long: 15, short: 0, remix: -20, dub: -15, instr: -15, acap: -30, live: -35, medley: -50, bad: -70 };
   Object.keys(pen).forEach((k) => {
     if (want.has(k)) s += have.has(k) ? 20 : (k === 'long' ? -10 : -15);
-    else if (have.has(k) && !(ptHit && ['long', 'remix', 'dub'].includes(k))) s += (k === 'long' && want.has('short')) ? -15 : pen[k];
+    else if (have.has(k) && !(ptHit && ['long', 'remix', 'dub'].includes(k))) s += pen[k];
   });
+  // live, cover, karaoke e mix lunghi: scartati anche se la durata torna (si possono scegliere a mano)
+  if (['live', 'bad', 'medley'].some((k) => have.has(k) && !want.has(k))) return Math.min(Math.round(s), GOOD - 50);
   // la durata del disco, se la conosciamo
   const target = tuneDur(t);
   if (c.dur) {
@@ -721,7 +725,6 @@ function scoreCand(t, c) {
   if (/official (music )?video|videoclip/i.test(c.title)) s -= 5; // spesso montato più corto
   return Math.round(s);
 }
-const GOOD = 35; // sotto questo punteggio il pezzo non entra da solo nella playlist
 
 // ---------- Spotify (accesso con PKCE: nessun segreto nella web app)
 

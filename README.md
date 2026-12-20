@@ -97,8 +97,8 @@ e ti mostra cosa ha trovato prima di creare la playlist (privata, nell'ordine de
 Come sceglie la versione:
 - titolo e artista devono corrispondere;
 - se sul disco c'è scritta una versione (`Extended Mix`, `Dub`, `12" Version`, `Larry Levan Mix`…) cerca quella;
-- se non c'è scritto niente preferisce le versioni lunghe (extended, 12", club, disco mix) e scarta
-  radio edit, 7", live, cover, karaoke, mix di un'ora;
+- se non c'è scritto niente preferisce le versioni lunghe (extended, 12", club, disco mix), ma accetta
+  anche radio edit e 7"; scarta live, cover, karaoke e mix lunghi (album interi, DJ mix);
 - se Discogs conosce la durata del pezzo, vince il risultato con la durata più vicina (la prova più affidabile).
 
 Accanto a ogni pezzo puoi cambiare versione dal menu (★ = molto probabile, righe gialle = da controllare,

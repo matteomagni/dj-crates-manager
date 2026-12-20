@@ -446,7 +446,7 @@ const server = http.createServer((req, res) => {
       spLog.push('search:' + q);
       if (q.includes('love train')) return ok({ tracks: { items: [spT('radio', 'Love Train - Radio Edit', 210000), spT('live', 'Love Train - Live', 450000), spT('extended', 'Love Train - Extended Mix', 431000), spT('karaoke', 'Love Train (Karaoke Version)', 200000, 'Karaoke Stars')] } });
       if (q.includes('night fever')) return ok({ tracks: { items: [spT('single', 'Night Fever', 215000, 'DJ Ospite'), spT('dub', 'Night Fever - Dub Version', 360000, 'DJ Ospite')] } });
-      return ok({ tracks: { items: [spT('other', 'Completely Different', 200000, 'Someone')] } });
+      return ok({ tracks: { items: [spT('other', 'Completely Different', 200000, 'Someone'), spT('seven', 'Slow Jam - 7" Version', 190000), spT('slowlive', 'Slow Jam - Live At Wembley', 300000)] } });
     }
     if (u.pathname === '/v1/me/playlists' && req.method() === 'POST') { spLog.push('create:' + JSON.parse(req.postData()).name + ':' + JSON.parse(req.postData()).public); return ok({ id: 'PL1', external_urls: { spotify: 'https://open.spotify.com/playlist/PL1' } }); }
     if (u.pathname === '/v1/playlists/PL1/items') { spItems = JSON.parse(req.postData()).uris; return ok({ snapshot_id: 's' }); }
@@ -475,14 +475,14 @@ const server = http.createServer((req, res) => {
   const sj = await pick('Slow Jam');
   check(lt.sel.startsWith('Love Train - Extended Mix') && lt.sel.includes('★') && !lt.warn, `Love Train (Extended Mix, 7:12 sul disco) → ${lt.sel}`);
   check(nf.sel.startsWith('Night Fever - Dub Version'), `Night Fever (Dub) → la versione dub, non il singolo: ${nf.sel}`);
-  check(sj.sel.includes('non mettere') && sj.warn, `Slow Jam senza risultati giusti: escluso e segnato in giallo (${sj.sel})`);
-  check((await page.textContent('#pl-go')) === 'Crea playlist su Spotify (2)', 'bottone con il numero di pezzi');
+  check(sj.sel.startsWith('Slow Jam - 7" Version') && sj.warn, `Slow Jam: la versione 7" va bene (meglio della live), ma durata diversa dal disco → da controllare (${sj.sel})`);
+  check((await page.textContent('#pl-go')) === 'Crea playlist su Spotify (3)', 'bottone con il numero di pezzi');
   await shot('13-playlist-revisione');
   await page.fill('#pl-name', 'Sabato 21/12');
   await page.click('#pl-go');
   await page.waitForSelector('#pl-open');
   check(spLog.includes('create:Sabato 21/12:false'), 'playlist privata creata con il nome scelto');
-  check(JSON.stringify(spItems) === JSON.stringify(['spotify:track:' + 'dub'.padEnd(22, 'x'), 'spotify:track:' + 'extended'.padEnd(22, 'x')]), 'brani aggiunti nell\'ordine della crate (BPM crescente)');
+  check(JSON.stringify(spItems) === JSON.stringify(['spotify:track:' + 'seven'.padEnd(22, 'x'), 'spotify:track:' + 'dub'.padEnd(22, 'x'), 'spotify:track:' + 'extended'.padEnd(22, 'x')]), 'brani aggiunti nell\'ordine della crate (BPM crescente)');
   check((await page.getAttribute('#pl-open', 'href')) === 'https://open.spotify.com/playlist/PL1', 'link alla playlist');
   await shot('14-playlist-creata');
   await page.waitForFunction(() => JSON.parse(localStorage.getItem('cd.data')).tunes.some((t) => t.spotify));
