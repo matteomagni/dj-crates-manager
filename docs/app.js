@@ -135,6 +135,31 @@ function filterSort(list, q, desc) {
   return out;
 }
 
+/**
+ * Chips dei generi sopra una lista: toccandoli restano i pezzi con almeno uno dei generi scelti.
+ * Restituisce la funzione che dà la lista filtrata; onChange ridisegna la lista.
+ */
+function genreFilter(root, key, getList, onChange) {
+  const sets = state.genreSel || (state.genreSel = {});
+  const gsel = sets[key] || (sets[key] = new Set());
+  const genres = () => [...new Set(getList().flatMap((t) => splitG(t.generi)))].sort((a, b) => a.localeCompare(b));
+  [...gsel].forEach((g) => { if (!genres().includes(g)) gsel.delete(g); });
+  const draw = () => {
+    root.innerHTML = (gsel.size ? '<button class="chip gf clear" data-g="">✕ tutti</button>' : '')
+      + genres().map((g) => `<button class="chip gf ${gsel.has(g) ? 'on' : ''}" data-g="${esc(g)}">${esc(g)}</button>`).join('');
+  };
+  draw();
+  root.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-g]');
+    if (!b) return;
+    const g = b.dataset.g;
+    if (!g) gsel.clear(); else if (gsel.has(g)) gsel.delete(g); else gsel.add(g);
+    draw();
+    onChange();
+  });
+  return () => (gsel.size ? getList().filter((t) => splitG(t.generi).some((g) => gsel.has(g))) : getList());
+}
+
 function tags(generi) {
   return splitG(generi).map((g) => `<span class="tag">${esc(g)}</span>`).join('');
 }
@@ -935,12 +960,15 @@ function renderTunes() {
         <button class="btn small" id="sel-off">Fine</button>`
       : `<span class="grow"></span><button class="btn small" id="sel-on">☑ Seleziona</button>`}
     </div>
+    <div class="g-filter" id="gf"></div>
     <div id="list"></div>
     ${sel ? '<div class="sel-bar"><button class="btn primary big" id="sel-add" disabled>Aggiungi a crate</button></div>' : ''}`;
   const done = () => { state.tunesSel = null; renderTunes(); };
+  let redraw;
+  const tunes = genreFilter($('#gf'), 'all', () => state.data.tunes, () => redraw());
   if (!sel) {
     $('#sel-on').addEventListener('click', () => { state.tunesSel = new Set(); renderTunes(); });
-    const redraw = mountList($('#list'), 'all', () => state.data.tunes, {
+    redraw = mountList($('#list'), 'all', tunes, {
       extra: crateBtn,
       onExtra: (tid) => openAddToCrate([tid], redraw),
       onRow: openTuneEditor,
@@ -954,7 +982,7 @@ function renderTunes() {
     $('#sel-add').textContent = `Aggiungi a crate (${sel.size})`;
   };
   const toggle = (tid, on) => { if (on) sel.add(tid); else sel.delete(tid); upd(); };
-  const redraw = mountList($('#list'), 'all', () => state.data.tunes, {
+  redraw = mountList($('#list'), 'all', tunes, {
     extra: (t) => `<input type="checkbox" data-act="pick" ${sel.has(t.track_id) ? 'checked' : ''} aria-label="Scegli">`,
     onRow: (tid) => {
       const cb = $(`.tune[data-id="${CSS.escape(tid)}"] input`, v);
@@ -966,7 +994,7 @@ function renderTunes() {
   });
   $('#sel-all').addEventListener('click', () => {
     const st = state.lists.all;
-    const shown = filterSort(state.data.tunes, st.q, st.desc).map((t) => t.track_id);
+    const shown = filterSort(tunes(), st.q, st.desc).map((t) => t.track_id);
     const allOn = shown.length && shown.every((id) => sel.has(id));
     shown.forEach((id) => (allOn ? sel.delete(id) : sel.add(id)));
     redraw(); upd();
@@ -1049,6 +1077,7 @@ function renderCrate(id) {
     </div>
     <button class="btn pl-btn" id="pl"></button>
     <p class="pl-st" id="pl-st" hidden></p>
+    <div class="g-filter" id="gf"></div>
     <div id="list"></div>`;
   $('#back').addEventListener('click', () => { location.hash = '#crates'; });
   $('#del').addEventListener('click', () => safe(async () => {
@@ -1070,7 +1099,9 @@ function renderCrate(id) {
       ${esc(todo)}`;
   }
   $('#pl').addEventListener('click', () => openPlaylist(c, plList(), () => renderCrate(id)));
-  mountList($('#list'), 'crate:' + id, () => crateTunes(c), {
+  let redrawList;
+  const shown = genreFilter($('#gf'), 'crate:' + id, () => crateTunes(c), () => redrawList());
+  redrawList = mountList($('#list'), 'crate:' + id, shown, {
     onRow: openTuneEditor,
     extra: (t) => crateBtn(t) + (manual ? '<button class="btn small x" data-act="rm" aria-label="Togli dalla crate">✕</button>' : ''),
     onExtra: (tid, act) => {
