@@ -206,7 +206,16 @@ a.btn { text-decoration: none; }
 .chip.gf.clear { background: none; color: var(--muted); }
 
 /* aggiungere dischi partendo da una crate */
-.crate-add { margin-bottom: 10px; }
+.crate-add { width: 100%; margin-bottom: 10px; }
+
+/* + flottante: aggiunge un disco (dentro una crate, anche nella crate) */
+.fab { position: fixed; right: 16px; bottom: calc(84px + env(safe-area-inset-bottom)); z-index: 6;
+  width: 60px; height: 60px; border-radius: 18px; border: 0; cursor: pointer;
+  background: var(--accent); color: var(--accent-ink); font-size: 34px; line-height: 1; font-weight: 500;
+  box-shadow: 0 6px 18px rgba(0,0,0,.5), 0 2px 4px rgba(0,0,0,.4); }
+.fab:active { transform: scale(.94); }
+.fab[hidden], body:has(.modal) .fab, body:has(.sel-bar) .fab { display: none; }
+body.has-fab main { padding-bottom: 96px; }
 .crate-ctx { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; padding: 10px 12px;
   background: var(--card); border: 1px solid var(--accent); border-radius: var(--radius); }
 .crate-ctx .hint { margin: 0; font-size: 13px; }
@@ -215,3 +224,4 @@ a.btn { text-decoration: none; }
 .g-sug { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
 .g-sug[hidden] { display: none; }
 .g-sug .chip { border: 1px solid var(--line); cursor: pointer; padding: 6px 12px; font-size: 14px; }
+body.has-fab .toast { bottom: calc(156px + env(safe-area-inset-bottom)); }

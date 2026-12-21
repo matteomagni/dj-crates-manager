@@ -64,13 +64,14 @@ Ogni modifica pubblicata in `docs/` sul branch master aggiorna l'app.
     Ci sono anche nella pagina di ogni crate, con i soli generi dei suoi pezzi.
 - **Crates**:
   - *dinamica*: tutti i pezzi con almeno uno dei generi indicati, anche quelli aggiunti in futuro;
-  - *manuale*: aggiungi i pezzi uno a uno con "+ Da All Tunes".
-  - **◉ Aggiungi disco** nella pagina di una crate: apre la solita procedura (scansione o ricerca, scelta dei pezzi,
-    revisione) e i pezzi salvati finiscono in All Tunes **e nella crate**; alla fine si torna alla crate.
-    - crate manuale: puoi spuntare anche i pezzi del disco già in All Tunes, che vengono solo messi nella crate;
-    - crate dinamica: ai pezzi viene aggiunto il genere della crate (il primo della regola) se non ne hanno già uno,
-      così ci entrano; se lo togli nella revisione restano solo in All Tunes.
-    - Il riquadro arancione in alto dice in quale crate andranno; **✕** lo toglie e torni all'aggiunta normale.
+  - *manuale*: oltre al + flottante, puoi scegliere pezzi già in collezione con "+ Scegli pezzi da All Tunes".
+- **+ flottante** (in basso a destra in All Tunes, Crates e nella pagina di ogni crate): apre l'aggiunta di un disco.
+  Da All Tunes o dall'elenco delle crate i pezzi vanno solo in All Tunes; dalla pagina di una crate vanno
+  in All Tunes **e in quella crate**, e alla fine si torna alla crate.
+  - crate manuale: puoi spuntare anche i pezzi del disco già in All Tunes, che vengono solo messi nella crate;
+  - crate dinamica: ai pezzi viene aggiunto il genere della crate (il primo della regola) se non ne hanno già uno,
+    così ci entrano; se lo togli nella revisione restano solo in All Tunes.
+  - Il riquadro arancione in alto dice in quale crate andranno; **✕** lo toglie e torni all'aggiunta normale.
 
 ### Gesti sulle liste (All Tunes, una crate, l'elenco delle crate)
 - **Scorri a sinistra** una riga per eliminarla. Chiede sempre conferma.
