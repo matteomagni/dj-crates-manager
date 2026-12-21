@@ -26,7 +26,7 @@ var SHEETS = {
   tunes: {
     name: 'All Tunes',
     // nuove colonne sempre in fondo: il BPM deve restare in G (7ª colonna) per le formule delle crate
-    headers: ['track_id', 'disc_id', 'posizione', 'titolo', 'artista', 'generi', 'bpm', 'disco', 'aggiunto', 'in', 'out', 'youtube', 'avvisi'],
+    headers: ['track_id', 'disc_id', 'posizione', 'titolo', 'artista', 'generi', 'bpm', 'disco', 'aggiunto', 'in', 'out', 'youtube', 'avvisi', 'testo', 'tags'],
   },
   crates: {
     name: 'Crates',
@@ -42,7 +42,7 @@ var SHEETS = {
   },
 };
 
-var EDITABLE = ['titolo', 'artista', 'generi', 'in', 'out', 'avvisi'];
+var EDITABLE = ['titolo', 'artista', 'generi', 'in', 'out', 'avvisi', 'testo', 'tags'];
 
 // ---------------------------------------------------------------- setup
 
@@ -171,6 +171,8 @@ function saveDisc_(req) {
       in: String(t.in || ''),
       out: String(t.out || ''),
       avvisi: cleanGenres_(t.avvisi),
+      testo: String(t.testo || '').slice(0, 40000), // solo i testi incollati a mano
+      tags: cleanGenres_(t.tags),
       disco: (d.artista || '') + ' – ' + (d.titolo || ''),
       aggiunto: today_(),
     });
@@ -188,7 +190,8 @@ function updateTune_(req) {
   var vals = SHEETS.tunes.headers.map(function (h) {
     if (h === 'bpm') return num_(t.bpm);
     if (h === 'youtube' && renamed) return '';
-    if (h === 'generi' || h === 'avvisi') return cleanGenres_(t[h]);
+    if ((h === 'tags' || h === 'testo') && t[h] == null) return row[h]; // chi non lo manda non lo cancella
+    if (h === 'generi' || h === 'avvisi' || h === 'tags') return cleanGenres_(t[h]);
     if (EDITABLE.indexOf(h) >= 0) return String(t[h] == null ? '' : t[h]);
     return row[h];
   });
@@ -299,7 +302,8 @@ function crateFormula_(c) {
     var gs = normGenres_(c.regola).map(function (g) {
       return g.replace(/"/g, '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     });
-    cond = 'REGEXMATCH(","&LOWER(SUBSTITUTE(\'All Tunes\'!F2:F," ",""))&",", ",(' + gs.join('|') + '),")';
+    var tg = colLetter_(SHEETS.tunes.headers.indexOf('tags') + 1); // la regola vale per generi e tag
+    cond = 'REGEXMATCH(","&LOWER(SUBSTITUTE(\'All Tunes\'!F2:F&","&\'All Tunes\'!' + tg + '2:' + tg + '," ",""))&",", ",(' + gs.join('|') + '),")';
   } else {
     cond = "COUNTIFS('Crate manuali'!A2:A,\"" + c.crate_id + "\",'Crate manuali'!B2:B,'All Tunes'!A2:A)>0";
   }
@@ -857,8 +861,30 @@ var CHECKED_ = {};
 /** Fogli creati con una versione precedente: li porta al formato attuale. */
 function migrate_(key, sh) {
   CHECKED_[key] = true;
-  addMissingColumns_(key, sh);
+  var added = addMissingColumns_(key, sh) || [];
   if (GENRE_COL_[key]) lowerGenres_(sh, GENRE_COL_[key]);
+  if (key === 'tunes' && added.indexOf('tags') >= 0) consciousToTags_(sh);
+}
+
+/** "conscious" era un genere: con la colonna tags passa tra i tag (una volta sola). */
+function consciousToTags_(sh) {
+  var last = sh.getLastRow();
+  if (last < 2) return;
+  var head = sh.getRange(1, 1, 1, sh.getLastColumn()).getValues()[0].map(String);
+  var gc = head.indexOf('generi') + 1, tc = head.indexOf('tags') + 1;
+  if (!gc || !tc) return;
+  var g = sh.getRange(2, gc, last - 1, 1).getValues(), t = sh.getRange(2, tc, last - 1, 1).getValues();
+  var changed = false;
+  g.forEach(function (r, i) {
+    var gs = String(r[0]).split(',').map(function (x) { return x.trim(); }).filter(String);
+    if (gs.indexOf('conscious') < 0) return;
+    r[0] = gs.filter(function (x) { return x !== 'conscious'; }).join(', ');
+    t[i][0] = cleanGenres_([t[i][0], 'conscious'].filter(String).join(','));
+    changed = true;
+  });
+  if (!changed) return;
+  sh.getRange(2, gc, last - 1, 1).setValues(g);
+  sh.getRange(2, tc, last - 1, 1).setValues(t);
 }
 
 /** Colonne che contengono generi: vanno sempre in minuscolo. */
@@ -886,7 +912,7 @@ function addMissingColumns_(key, sh) {
   var width = Math.max(sh.getLastColumn(), 1);
   var head = sh.getRange(1, 1, 1, width).getValues()[0].map(String);
   var missing = def.headers.filter(function (h) { return head.indexOf(h) < 0; });
-  if (!missing.length) return;
+  if (!missing.length) return [];
   var first = def.headers.indexOf(missing[0]) + 1;
   if (first !== head.filter(String).length + 1) {
     throw new Error('Intestazioni del tab "' + def.name + '" modificate a mano: ripristinale');
@@ -894,6 +920,7 @@ function addMissingColumns_(key, sh) {
   sh.getRange(1, first, sh.getMaxRows(), missing.length).setNumberFormat('@');
   sh.getRange(1, first, 1, missing.length).setValues([missing]).setFontWeight('bold');
   if (key === 'tunes') rebuildCrateTabs(); // le formule devono includere le nuove colonne
+  return missing;
 }
 
 function colLetter_(n) { return String.fromCharCode(64 + n); }

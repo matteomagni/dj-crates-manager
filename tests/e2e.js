@@ -201,7 +201,8 @@ console.log('Foglio di una versione precedente');
   const mk = (name, rows) => { const s = new Sheet(name); s.data = rows.map((r) => [...r]); return s; };
   const oldBook = { sheets: [
     mk('Dischi', [['disc_id', 'discogs_id', 'barcode', 'artista', 'titolo', 'etichetta', 'catno', 'anno', 'copertina', 'stili', 'tracklist_json', 'aggiunto']]),
-    mk('All Tunes', [OLD, ['t1', 'dg1', 'A1', 'Vecchio pezzo', 'Artista', 'Disco', 120, 'X – Y', '2026-12-01']]),
+    mk('All Tunes', [OLD, ['t1', 'dg1', 'A1', 'Vecchio pezzo', 'Artista', 'Disco', 120, 'X – Y', '2026-12-01'],
+      ['t2', 'dg1', 'A2', 'Pezzo conscious', 'Artista', 'Roots, Conscious', 80, 'X – Y', '2026-12-01']]),
     mk('Crates', [['crate_id', 'nome', 'tipo', 'regola', 'tab'], ['c1', 'Old', 'dinamica', 'Disco', 'Crate · Old']]),
     mk('Crate manuali', [['crate_id', 'track_id']]),
     mk('Crate · Old', [OLD, ["=IFERROR(SORT(FILTER('All Tunes'!A2:I,TRUE),7,TRUE),\"Nessun pezzo\")"]]),
@@ -209,11 +210,12 @@ console.log('Foglio di una versione precedente');
   const { ctx: c2, SS: ss2 } = makeBackend(oldBook, { SHEET_ID: 'x', APP_KEY: 'k' });
   const r = call(c2, 'k', 'all');
   const tun = ss2.getSheetByName('All Tunes').data;
-  check(r.ok && JSON.stringify(tun[0].slice(9)) === '["in","out","youtube","avvisi"]', 'colonne IN, OUT, youtube, avvisi aggiunte in fondo ad All Tunes');
+  check(r.ok && JSON.stringify(tun[0].slice(9)) === '["in","out","youtube","avvisi","testo","tags"]', 'colonne IN, OUT, youtube, avvisi, testo, tags aggiunte in fondo ad All Tunes');
+  check(tun[2][5] === 'roots' && tun[2][14] === 'conscious' && tun[1][14] === '', '"conscious" già tra i generi spostato nei tag');
   check(tun[1][3] === 'Vecchio pezzo' && tun[1][6] === 120, 'i pezzi esistenti restano intatti');
   check(tun[1][5] === 'disco' && ss2.getSheetByName('Crates').data[1][3] === 'disco', 'generi esistenti convertiti in minuscolo (pezzi e regole delle crate)');
   const f = ss2.getSheetByName('Crate · Old').formulas.slice(-1)[0] || '';
-  check(f.includes("'All Tunes'!A2:M") && ss2.getSheetByName('Crate · Old').data[0].length === 13, 'formule dei tab crate aggiornate alle nuove colonne');
+  check(f.includes("'All Tunes'!A2:O") && f.includes("'All Tunes'!O2:O") && ss2.getSheetByName('Crate · Old').data[0].length === 15, 'formule dei tab crate aggiornate alle nuove colonne');
   const u = call(c2, 'k', 'updateTune', { tune: { track_id: 't1', titolo: 'Vecchio pezzo', artista: 'Artista', generi: 'Disco', bpm: '120', in: 'cassa sola', out: 'loop' } });
   check(u.ok && tun[1][9] === 'cassa sola' && tun[1][10] === 'loop', 'IN/OUT salvati anche su un foglio aggiornato');
 }
@@ -287,7 +289,15 @@ const server = http.createServer((req, res) => {
   const bpm1 = await page.inputValue('.card[data-i="1"] [data-k=bpm]');
   check(bpm0 === '122', `BPM da Deezer per A1 (match "Love Train (Extended Mix)" ~ "Love Train"): ${bpm0}`);
   check(bpm1 === '', 'A2: Deezer dà bpm 0 → campo vuoto');
-  check(await page.inputValue('.card[data-i="0"] [data-k=generi]') === 'disco, funk, conscious', 'generi proposti dagli stili Discogs, in minuscolo, + "conscious" dal testo');
+  check(await page.inputValue('.card[data-i="0"] [data-k=generi]') === 'disco, funk', 'generi proposti dagli stili Discogs, in minuscolo');
+  check(await page.inputValue('.card[data-i="0"] [data-k=tags]') === 'conscious' && await page.isVisible('.card[data-i="0"] .tp.on[data-tag=conscious]'), 'tag "conscious" acceso dall\'analisi del testo');
+  check((await page.$$eval('.card[data-i="1"] .tp', (e) => e.map((x) => x.dataset.tag))).join() === 'conscious,uplifting', 'tag già pronti: conscious, uplifting');
+  await page.click('.card[data-i="1"] .tp[data-tag=uplifting]');
+  await page.fill('.card[data-i="1"] .tag-new', 'Peak Time');
+  await page.press('.card[data-i="1"] .tag-new', 'Enter');
+  check(await page.inputValue('.card[data-i="1"] [data-k=tags]') === 'uplifting, peak time', 'si accende un tag toccandolo, e se ne aggiunge uno nuovo');
+  await page.locator('.card[data-i="1"] .tag-pick').scrollIntoViewIfNeeded();
+  await shot('29-tags');
 
   await shot('23-conscious');
   check((await page.textContent('.card[data-i="0"] .pos .tag.conscious')) === 'conscious' && await page.locator('.card[data-i="0"] .lyr.warn').count() === 0 && (await page.textContent('.card[data-i="0"] .lyr')).includes('nessun avviso'), 'A1: testo conscious da LRCLIB: etichetta in cima, nessun ⚠');
@@ -335,6 +345,12 @@ const server = http.createServer((req, res) => {
   await page.fill('.card[data-i="1"] [data-k=bpm]', '92');
   await page.fill('.card[data-i="1"] [data-k=generi]', 'Soul, Italo Disco');
   check((await page.textContent('.card[data-i="0"] .lyr')).includes('non trovato'), 'B1a: testo non trovato');
+  await page.click('.card[data-i="0"] [data-lyr-paste]');
+  await page.fill('#pt', 'Funky part, dance all night\nI love you baby');
+  await shot('28-incolla-testo');
+  await page.click('.modal [data-a=ok]');
+  await page.waitForFunction(() => !document.querySelector('#pt'));
+  check((await page.textContent('.card[data-i="0"] .lyr')).includes('nessun avviso') && await page.inputValue('.card[data-i="0"] [data-k=bpm]') === '104.5', 'B1a: testo incollato a mano e controllato, i campi restano');
   const w = await page.textContent('.card[data-i="1"] .lyr.warn');
   check(w.includes('Possibile: omofobia, violenza, volgare') && w.includes('Leggi il testo'), `B2: ⚠ suggerito dal testo di lyrics.ovh (LRCLIB aveva un titolo diverso): ${w.replace(/\s+/g, ' ').trim()}`);
   await page.click('.card[data-i="1"] [data-lyr-open]');
@@ -365,8 +381,10 @@ const server = http.createServer((req, res) => {
   {
     const all = SS.getSheetByName('All Tunes').data;
     const col = all[0].indexOf('avvisi');
+    const all0 = all[0];
     const row = (t) => all.find((r) => r[3] === t);
-    check(row('Slow Jam')[col] === 'omofobia, violenza, volgare' && row('Love Train (Extended Mix)')[col] === '' && row('Love Train (Extended Mix)')[5] === 'disco, funk, conscious', 'avvisi salvati nella colonna "avvisi", conscious nei generi');
+    check(row('Funky Part')[all[0].indexOf('testo')] === 'Funky part, dance all night\nI love you baby' && row('Slow Jam')[all[0].indexOf('testo')] === '', 'nel foglio resta solo il testo incollato a mano');
+    check(row('Slow Jam')[col] === 'omofobia, violenza, volgare' && row('Love Train (Extended Mix)')[col] === '' && row('Love Train (Extended Mix)')[5] === 'disco, funk' && row('Love Train (Extended Mix)')[all0.indexOf('tags')] === 'conscious' && row('Night Fever (Dub)')[all0.indexOf('tags')] === 'uplifting, peak time', 'avvisi nella colonna "avvisi", conscious e gli altri tag nella colonna "tags"');
     const tags = await page.locator('.tune', { hasText: 'Slow Jam' }).locator('.tag.warn').allTextContents();
     check(tags.join('|') === '⚠ omofobia|⚠ violenza|⚠ volgare', `avvisi rossi nella riga del pezzo: ${tags.join(' ')}`);
     check(await page.locator('.tune', { hasText: 'Love Train' }).locator('.tag.conscious').count() === 1, 'tag conscious evidenziato nella riga');
@@ -384,6 +402,18 @@ const server = http.createServer((req, res) => {
     await page.click('.modal [data-a=save]');
     await page.waitForFunction(() => !document.querySelector('.modal'));
     check(SS.getSheetByName('All Tunes').data.find((r) => r[3] === 'Slow Jam')[col] === 'omofobia', 'avvisi modificabili dalla scheda del pezzo');
+    await page.locator('.tune', { hasText: 'Night Fever' }).locator('.info').click();
+    await page.click('.modal [data-a=lyrics]');
+    await page.waitForSelector('#pt');
+    check((await page.textContent('#toast')).includes('incollalo tu'), 'scheda del pezzo: testo non trovato → si apre "Incolla il testo"');
+    await page.fill('#pt', 'Night fever, dub inna di dance\nNo words, just riddim');
+    await page.click('.modal [data-a=ok]');
+    await page.waitForSelector('.lyrics-modal');
+    check((await page.textContent('.lyrics-modal')).includes('testo incollato a mano'), 'il testo incollato si apre come gli altri');
+    await page.click('.lyrics-modal [data-x=close]');
+    await page.click('.modal [data-a=save]');
+    await page.waitForFunction(() => !document.querySelector('.modal'));
+    check(SS.getSheetByName('All Tunes').data.find((r) => r[3] === 'Night Fever (Dub)')[all0.indexOf('testo')].startsWith('Night fever, dub'), 'testo incollato salvato con il pezzo');
   }
 
   console.log('Testi valutati da Claude');
@@ -419,7 +449,7 @@ const server = http.createServer((req, res) => {
     await page.click('#words');
     await page.waitForSelector('.wcat');
     check(await page.locator('.wcat').count() === 4 && (await page.textContent('#title')) === 'Parole da segnalare', 'pagina dell\'elenco con 4 categorie');
-    check((await page.inputValue('#sample')).includes('batty bwoy') && (await page.textContent('#preview')).includes('⚠ omofobia'), 'la prova parte dall\'ultimo testo aperto');
+    check((await page.inputValue('#sample')).includes('Night fever, dub') && (await page.textContent('#preview')).includes('nessun avviso'), 'la prova parte dall\'ultimo testo aperto');
     await page.fill('#sample', 'Sugar baby, my sugar, I love you');
     check((await page.textContent('#preview')).includes('nessun avviso'), 'anteprima: nessun avviso');
     await page.fill('.wcat[data-c=volgare] input', 'sugar');
@@ -493,11 +523,11 @@ const server = http.createServer((req, res) => {
   const dyn = await page.$$eval('.tune .title', (e) => e.map((x) => x.textContent));
   check(dyn.length === 2 && dyn[0] === 'Night Fever (Dub)', `crate "Disco": ${dyn} (non include "Italo Disco": match esatto sul tag)`);
   const tab = SS.getSheetByName('Crate · Sabato Disco');
-  check(!!tab && tab.formulas[0].includes('REGEXMATCH') && tab.formulas[0].includes(',(disco),') && tab.formulas[0].includes(',7,TRUE') && tab.formulas[0].includes("'All Tunes'!A2:M"), 'tab della crate creato con formula ordinata per BPM');
+  check(!!tab && tab.formulas[0].includes('REGEXMATCH') && tab.formulas[0].includes(',(disco),') && tab.formulas[0].includes(',7,TRUE') && tab.formulas[0].includes("'All Tunes'!A2:O"), 'tab della crate creato con formula ordinata per BPM (regola su generi e tag)');
   console.log('    formula:', tab && tab.formulas[0]);
   await shot('6-crate-dinamica');
   await page.click('#gf [data-g="dub"]');
-  check(await page.locator('#list .tune').count() === 1 && (await page.$$eval('#gf .gf', (e) => e.map((x) => x.textContent))).join() === '✕ tutti,conscious,disco,dub,funk', 'chips anche nella crate, solo con i generi dei suoi pezzi');
+  check(await page.locator('#list .tune').count() === 1 && (await page.$$eval('#gf .gf', (e) => e.map((x) => x.textContent))).join() === '✕ tutti,conscious,disco,dub,funk,peak time,uplifting', 'chips anche nella crate, solo con i generi e i tag dei suoi pezzi');
   await page.click('#gf .clear');
   // modifico un genere: la crate dinamica si aggiorna
   await page.click('[data-tab=tunes]');
@@ -672,7 +702,7 @@ const server = http.createServer((req, res) => {
   await page.waitForSelector('.modal .lchk');
   const lr = await page.$$eval('.modal .lchk li', (e) => e.map((x) => x.textContent.replace(/\s+/g, ' ').trim()));
   const sj = lr.find((x) => x.startsWith('Slow Jam'));
-  check(lr.length === 3 && sj.includes('⚠ omofobia → ⚠ omofobia⚠ violenza⚠ volgare') && lr.some((x) => x.includes('testo non trovato')), `elenco con cosa cambia per ogni pezzo: ${lr.join(' | ')}`);
+  check(lr.length === 3 && sj.includes('⚠ omofobia → ⚠ omofobia⚠ violenza⚠ volgare') && lr.some((x) => x.startsWith('Night Fever (Dub)') && x.includes('nessuna modifica')), `elenco con cosa cambia per ogni pezzo: ${lr.join(' | ')}`);
   check(await page.locator('.modal .lchk input:checked').count() === 1 && (await page.textContent('.modal [data-a=ok]')) === 'Applica (1)', 'spuntati solo i pezzi da aggiornare');
   await shot('26-controllo-testi');
   await page.locator('.modal .lchk li', { hasText: 'Slow Jam' }).locator('[data-read]').click();
