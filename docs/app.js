@@ -13,7 +13,7 @@ const EMPTY = { tunes: [], discs: [], crates: [], manual: [] };
 const state = {
   cfg: JSON.parse(localStorage.getItem(LS_CFG) || '{}'),
   data: JSON.parse(localStorage.getItem(LS_DATA) || 'null') || EMPTY,
-  flow: { step: 'search', mode: 'barcode' }, // procedura "Aggiungi disco"
+  flow: { step: 'search', mode: 'barcode' }, // procedura "Aggiungi disco" (crate: id della crate da cui è partita)
   lists: {},                                 // ricerca e ordinamento per ogni lista
 };
 
@@ -340,7 +340,7 @@ async function doSearch(mode, value) {
   busy('Cerco su Discogs…');
   const results = await api('search', { mode, value });
   busy(false);
-  state.flow = { step: 'results', mode, value, scanned: mode === 'barcode' ? value.replace(/\D/g, '') : '', results };
+  state.flow = { step: 'results', mode, value, scanned: mode === 'barcode' ? value.replace(/\D/g, '') : '', results, crate: state.flow.crate };
   if (results.length === 1) return openRelease(results[0].id);
   renderScan();
 }
@@ -368,6 +368,29 @@ function openStoredDisc(discId) {
   if (location.hash !== '#scan') location.hash = '#scan'; else renderScan();
 }
 
+/** Nuova ricerca, restando nella crate da cui si è partiti. */
+function newFlow(f) { return { step: 'search', mode: f.mode, crate: f.crate }; }
+
+/** La crate in cui finiranno i pezzi aggiunti (se la procedura è partita da una crate). */
+function flowCrate() {
+  const id = state.flow.crate;
+  return (id && state.data.crates.find((c) => c.crate_id === id)) || null;
+}
+
+/** Apre "Aggiungi disco" dalla pagina di una crate: i pezzi salvati vanno in All Tunes e nella crate. */
+function addDiscToCrate(c) {
+  state.flow = { step: 'search', mode: state.flow.mode || 'barcode', crate: c.crate_id };
+  location.hash = '#scan';
+}
+
+/** Genere da aggiungere a un pezzo perché entri in una crate dinamica (il primo della regola), se non ce l'ha già. */
+function withCrateGenre(c, generi) {
+  if (!c || c.tipo !== 'dinamica') return generi;
+  const rule = normG(c.regola);
+  if (!rule.length || normG(generi).some((g) => rule.includes(g))) return generi;
+  return cleanG([generi, splitG(c.regola)[0]].filter(Boolean).join(','));
+}
+
 function inCollection(rel, t) {
   const id = 'dg' + rel.discogs_id;
   return state.data.tunes.find((x) => x.disc_id === id && String(x.posizione) === String(t.posizione));
@@ -376,11 +399,23 @@ function inCollection(rel, t) {
 async function goReview() {
   const f = state.flow;
   const rel = f.release;
-  const picked = f.selected.map((i) => rel.tracks[i]);
-  if (!picked.length) return toast('Seleziona almeno un pezzo', true);
+  const c = flowCrate();
+  const all = f.selected.map((i) => rel.tracks[i]);
+  if (!all.length) return toast('Seleziona almeno un pezzo', true);
+  // i pezzi già in All Tunes (selezionabili solo partendo da una crate manuale) vanno solo nella crate
+  f.existing = c && c.tipo === 'manuale' ? all.map((t) => inCollection(rel, t)).filter(Boolean).map((x) => x.track_id) : [];
+  const picked = all.filter((t) => !inCollection(rel, t));
+  if (!picked.length) {
+    if (!f.existing.length) return toast('Seleziona almeno un pezzo', true);
+    await write('addToCrate', { crate_id: c.crate_id, track_ids: f.existing }, `Aggiungo a “${c.nome}”…`);
+    toast(`${f.existing.length === 1 ? 'Pezzo aggiunto' : f.existing.length + ' pezzi aggiunti'} a “${c.nome}”`);
+    state.flow = { step: 'search', mode: f.mode };
+    location.hash = '#crate/' + encodeURIComponent(c.crate_id);
+    return;
+  }
   f.review = picked.map((t) => ({
     posizione: t.posizione, titolo: t.titolo, artista: t.artista,
-    generi: cleanG((rel.stili || []).join(',')), bpm: '', in: '', out: '', fonte: '',
+    generi: withCrateGenre(c, cleanG((rel.stili || []).join(','))), bpm: '', in: '', out: '', fonte: '',
   }));
   busy('Cerco i BPM…');
   try {
@@ -395,6 +430,29 @@ async function goReview() {
 }
 
 function renderScan() {
+  renderScanStep();
+  const c = flowCrate();
+  if (!c) return;
+  const manual = c.tipo === 'manuale';
+  const rule = splitG(c.regola);
+  $('#view').insertAdjacentHTML('afterbegin', `
+    <div class="crate-ctx">
+      <div class="grow">Aggiungi a <b>${esc(c.nome)}</b><br><span class="hint">${manual
+        ? 'i pezzi salvati vanno in All Tunes e in questa crate'
+        : `i pezzi salvati vanno in All Tunes; nella crate entrano con il genere ${rule.length > 1 ? 'di uno tra ' + esc(rule.join(', ')) : esc(rule[0] || '')} (lo aggiungo io)`}</span></div>
+      <button class="btn small" id="ctx-x" aria-label="Non aggiungere alla crate">✕</button>
+    </div>`);
+  $('#ctx-x').addEventListener('click', () => {
+    const f = state.flow;
+    delete f.crate;
+    // senza crate i pezzi già in All Tunes non si possono più scegliere
+    if (f.release) f.selected = (f.selected || []).filter((i) => !inCollection(f.release, f.release.tracks[i]));
+    if (f.step === 'review') f.step = 'release'; // i generi proposti per la crate non valgono più
+    renderScan();
+  });
+}
+
+function renderScanStep() {
   const f = state.flow;
   const v = $('#view');
   setTitle('Aggiungi disco');
@@ -440,13 +498,15 @@ function renderScan() {
           <div class="m">${esc(r.format)}</div></div>
         </li>`).join('')}</ul>`
       : '<div class="empty">Nessun risultato su Discogs. Prova con il numero di catalogo o con artista e titolo.</div>'}`;
-    $('#back').addEventListener('click', () => { state.flow = { step: 'search', mode: f.mode }; renderScan(); });
+    $('#back').addEventListener('click', () => { state.flow = newFlow(f); renderScan(); });
     $$('.results li').forEach((li) => li.addEventListener('click', () => safe(() => openRelease(li.dataset.id))));
     return;
   }
 
   if (f.step === 'release') {
     const rel = f.release;
+    const c = flowCrate();
+    const inCrate = new Set(c ? crateTunes(c).map((t) => t.track_id) : []);
     v.innerHTML = `
       <div class="row" style="margin-bottom:12px">
         <button class="btn small" id="back">← Indietro</button>
@@ -461,17 +521,21 @@ function renderScan() {
       <h3>Quali pezzi suonerai?</h3>
       <ul class="tracks">${rel.tracks.map((t, i) => {
         const has = inCollection(rel, t);
+        const here = has && inCrate.has(has.track_id);
+        // partendo da una crate manuale, un pezzo già in All Tunes si può mettere nella crate
+        const lock = has && !(c && c.tipo === 'manuale' && !here);
         const sel = f.selected.includes(i);
-        return `<li class="${has ? 'has' : ''} ${sel ? 'sel' : ''}">
-          <input type="checkbox" data-i="${i}" ${sel ? 'checked' : ''} ${has ? 'disabled' : ''} aria-label="Seleziona ${esc(t.titolo)}">
+        const badge = here ? '✓ già in questa crate' : has && !lock ? '✓ già in All Tunes: va solo nella crate' : has ? '✓ già in All Tunes' : '';
+        return `<li class="${lock ? 'has' : ''} ${sel ? 'sel' : ''}">
+          <input type="checkbox" data-i="${i}" ${sel ? 'checked' : ''} ${lock ? 'disabled' : ''} aria-label="Seleziona ${esc(t.titolo)}">
           <span class="pos">${esc(t.posizione)}</span>
           <span class="tt">${esc(t.titolo)}${t.artista !== rel.artista ? `<br><span class="dur">${esc(t.artista)}</span>` : ''}
-            ${has ? '<br><span class="badge">✓ già in All Tunes</span>' : ''}</span>
+            ${badge ? `<br><span class="badge">${badge}</span>` : ''}</span>
           <span class="dur">${esc(t.durata)}</span></li>`;
       }).join('')}</ul>
       <button class="btn primary big" id="next" ${f.selected.length ? '' : 'disabled'}>Avanti (${f.selected.length})</button>`;
     $('#back').addEventListener('click', () => {
-      state.flow = f.results && f.results.length > 1 ? { ...f, step: 'results' } : { step: 'search', mode: f.mode };
+      state.flow = f.results && f.results.length > 1 ? { ...f, step: 'results' } : newFlow(f);
       renderScan();
     });
     $('.tracks').addEventListener('click', (e) => {
@@ -510,7 +574,10 @@ function renderScan() {
           <div class="src">${t.fonte ? 'BPM da ' + esc(t.fonte) + ': verificalo sul tuo disco' : 'BPM non trovato online: usa il tap tempo'}</div>
           ${inOutFields(t)}
         </div>`).join('')}</div>
-      <button class="btn primary big" id="save" style="margin-top:16px">Salva in All Tunes (${f.review.length})</button>`;
+      <button class="btn primary big" id="save" style="margin-top:16px">${(() => {
+        const c = flowCrate();
+        return c && c.tipo === 'manuale' ? `Salva in All Tunes e in “${esc(c.nome)}”` : 'Salva in All Tunes';
+      })()} (${f.review.length + (flowCrate() ? (f.existing || []).length : 0)})</button>`;
     const sync = () => $$('.review .card').forEach((card) => {
       const t = f.review[Number(card.dataset.i)];
       $$('[data-k]', card).forEach((inp) => { t[inp.dataset.k] = inp.value; });
@@ -525,13 +592,29 @@ function renderScan() {
     $('#save').addEventListener('click', () => safe(async () => {
       sync();
       const rel = f.release;
+      const c = flowCrate();
       await write('saveDisc', {
         disc: { ...rel, barcode: f.scanned || rel.barcode },
         tracks: f.review.map((t) => ({ ...t, generi: cleanG(t.generi), bpm: String(t.bpm).replace(',', '.') })),
       });
-      toast(`${f.review.length === 1 ? 'Pezzo salvato' : f.review.length + ' pezzi salvati'} in All Tunes`);
+      const n = f.review.length;
+      let msg = `${n === 1 ? 'Pezzo salvato' : n + ' pezzi salvati'} in All Tunes`;
+      if (c) {
+        const pos = new Set(f.review.map((t) => String(t.posizione)));
+        const saved = state.data.tunes.filter((t) => t.disc_id === 'dg' + rel.discogs_id && pos.has(String(t.posizione)));
+        if (c.tipo === 'manuale') {
+          const ids = [...new Set([...saved.map((t) => t.track_id), ...(f.existing || [])])];
+          await write('addToCrate', { crate_id: c.crate_id, track_ids: ids }, `Aggiungo a “${c.nome}”…`);
+          msg += ` e in “${c.nome}”`;
+        } else {
+          const inside = new Set(crateTunes(c).map((t) => t.track_id));
+          const out = saved.filter((t) => !inside.has(t.track_id)).length;
+          msg += out ? `: ${out} senza i generi di “${c.nome}”, non è nella crate` : ` e in “${c.nome}”`;
+        }
+      }
+      toast(msg);
       state.flow = { step: 'search', mode: f.mode };
-      location.hash = '#tunes';
+      location.hash = c ? '#crate/' + encodeURIComponent(c.crate_id) : '#tunes';
     }));
   }
 }
@@ -1222,7 +1305,7 @@ function openNewCrate() {
       <label class="f">Generi</label><input type="text" id="cg" class="g-in" autocapitalize="none" placeholder="es. disco, italo-disco">
       ${genres.length ? `<div class="chips">${genres.map((g) => `<button class="chip" data-g="${esc(g)}">${esc(g)}</button>`).join('')}</div>` : ''}
     </div>
-    <p class="hint" id="man" hidden>Dopo averla creata aggiungi i pezzi uno a uno.</p>
+    <p class="hint" id="man" hidden>Dopo averla creata aggiungi un disco o scegli i pezzi da All Tunes.</p>
     <div class="actions"><button class="btn" data-a="cancel">Annulla</button><button class="btn primary" data-a="ok">Crea</button></div>`);
   $('#ct', m.el).addEventListener('click', (e) => {
     const b = e.target.closest('button'); if (!b) return;
@@ -1261,8 +1344,11 @@ function renderCrate(id) {
     <div class="row" style="margin-bottom:8px">
       <button class="btn small" id="back">← Crates</button>
       <span class="hint grow">${manual ? 'Manuale' : 'Dinamica: ' + esc(c.regola)}</span>
-      ${manual ? '<button class="btn small primary" id="add">+ Pezzi</button>' : ''}
       <button class="btn small danger" id="del" aria-label="Elimina crate">Elimina</button>
+    </div>
+    <div class="row crate-add">
+      <button class="btn primary grow" id="disc">◉ Aggiungi disco</button>
+      ${manual ? '<button class="btn grow" id="add">+ Da All Tunes</button>' : ''}
     </div>
     <button class="btn pl-btn" id="pl"></button>
     <p class="pl-st" id="pl-st" hidden></p>
@@ -1276,6 +1362,7 @@ function renderCrate(id) {
     location.hash = '#crates';
   }));
   if (manual) $('#add').addEventListener('click', () => openPicker(c));
+  $('#disc').addEventListener('click', () => addDiscToCrate(c));
   const plList = () => filterSort(crateTunes(c), '', false); // la playlist va sempre in BPM crescente
   const st = plStatus(c, plList());
   $('#pl').textContent = st ? '↻ Aggiorna playlist YouTube' : '♫ Crea playlist YouTube';
@@ -1305,7 +1392,7 @@ function renderCrate(id) {
         ? { id: 'del', label: 'Togli dalla crate', cls: 'danger', run: (ids) => removeFromCrate(c, ids, again) }
         : { id: 'del', label: 'Elimina', cls: 'danger', run: (ids) => deleteTunes(ids, again) },
     ],
-    emptyMsg: manual ? 'Crate vuota: tocca “+ Pezzi” per aggiungerne' : 'Nessun pezzo con questi generi',
+    emptyMsg: manual ? 'Crate vuota: aggiungi un disco o scegli i pezzi da All Tunes' : 'Nessun pezzo con questi generi',
     rerender: again,
   });
 }
