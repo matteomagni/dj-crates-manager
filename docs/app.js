@@ -292,7 +292,7 @@ function openLyrics(t, r, actions = []) {
     <div class="lyrics full" hidden>${highlightLyrics(r.testo, j.matches)}</div>
     <div class="row" style="margin-top:10px">
       <button class="btn grow" data-x="full">Apri il testo completo</button>
-      <button class="btn small" data-x="words">Modifica parole</button>
+      <button class="btn" data-x="words">Modifica parole</button>
     </div>
     <div class="actions">${actions.map((a, i) => `<button class="btn ${a.primary ? 'primary' : ''}" data-x="${i}">${esc(a.label)}</button>`).join('')}
       <button class="btn" data-x="close">Chiudi</button></div>`, 'lyrics-modal');
