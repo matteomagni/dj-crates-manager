@@ -391,7 +391,32 @@ const server = http.createServer((req, res) => {
   check(JSON.stringify(man) === '["92","104.5"]', `crate manuale in BPM crescente: ${man}`);
   const mtab = book.sheets.find((s) => s.name === 'Crate · Warm up');
   check(!!mtab && mtab.formulas[0].includes('COUNTIFS'), 'tab della crate manuale con formula');
-  await page.locator('#list .tune', { hasText: 'Slow Jam' }).locator('[data-act=rm]').click();
+  const rowOf = (t, scope = '#list') => page.locator(`${scope} .tune`).filter({ has: page.locator('.title', { hasText: t }) });
+  const longPress = async (loc) => {
+    const b = await loc.boundingBox();
+    await page.mouse.move(b.x + b.width * 0.3, b.y + b.height / 2);
+    await page.mouse.down(); await page.waitForTimeout(700); await page.mouse.up();
+    await page.waitForTimeout(450); // il click "fantasma" dopo la pressione lunga viene scartato per 400 ms
+  };
+  const swipeLeft = async (loc, dist = 220) => {
+    const b = await loc.boundingBox();
+    const x = b.x + b.width * 0.7, y = b.y + b.height / 2;
+    await page.mouse.move(x, y); await page.mouse.down();
+    await page.mouse.move(x - dist, y + 4, { steps: 12 }); await page.mouse.up();
+    await page.waitForTimeout(450);
+  };
+  // pressione lunga su un pezzo e scelta di una voce del menu
+  const menu = async (t, label) => {
+    await longPress(rowOf(t));
+    await page.waitForSelector('.modal.menu');
+    await page.locator('.modal.menu .menu-b', { hasText: label }).click();
+  };
+  check(await page.locator('#list .tune button').count() === 0, 'nessun bottone nelle righe dei pezzi');
+  await longPress(rowOf('Slow Jam'));
+  await page.waitForSelector('.modal.menu');
+  const items = await page.$$eval('.modal.menu .menu-b', (e) => e.map((x) => x.textContent));
+  check(JSON.stringify(items) === '["Seleziona","Aggiungi a crate","Togli dalla crate","Annulla"]', `pressione lunga in una crate manuale: menu ${items}`);
+  await page.locator('.modal.menu .menu-b', { hasText: 'Togli dalla crate' }).click();
   await page.waitForFunction(() => document.querySelectorAll('#list .tune').length === 1);
   check(true, 'pezzo tolto dalla crate manuale');
   await shot('8-crate-manuale');
@@ -437,46 +462,39 @@ const server = http.createServer((req, res) => {
     const title = (id) => (tunes.find((r) => r[0] === id) || [])[3];
     return c ? SS.getSheetByName('Crate manuali').data.filter((r) => r[0] === c[0]).map((r) => title(r[1])).sort() : null;
   };
-  const rowBtn = (t) => page.locator('#list .tune').filter({ has: page.locator('.title', { hasText: t }) }).locator('[data-act=crate]');
   await page.click('[data-tab=tunes]');
-  await rowBtn('Love Train').click();
+  await page.waitForSelector('#list .tune');
+  {
+    const lt = rowOf('Love Train');
+    const l1 = await lt.locator('.l1').textContent(), l2 = await lt.locator('.l2').textContent();
+    check(l1.includes('Love Train') && !(await lt.locator('.l1 .pos').count()) && (await lt.locator('.l2 .pos').count()) === 1, `riga: titolo e artista sopra, lato sotto (${l1} / ${l2})`);
+  }
+  await menu('Love Train', 'Aggiungi a crate');
   await page.waitForSelector('.modal #nc');
   await page.fill('.modal #nc', 'Peak time');
   await shot('10-aggiungi-a-crate');
   await page.click('.modal [data-a=ok]');
   await page.waitForFunction(() => !document.querySelector('.modal'));
   check(JSON.stringify(crateOf('Peak time')) === '["Love Train (Extended Mix)"]', 'nuova crate creata dal "+" di un pezzo, con dentro il pezzo');
-  check((await rowBtn('Love Train').textContent()) === '✓1', 'il bottone mostra in quante crate è il pezzo');
-  await rowBtn('Slow Jam').click();
+  await menu('Slow Jam', 'Aggiungi a crate');
   await page.locator('.modal .pick-c label', { hasText: 'Peak time' }).click();
   await page.click('.modal [data-a=ok]');
   await page.waitForFunction(() => !document.querySelector('.modal'));
   check(crateOf('Peak time').length === 2, 'pezzo aggiunto a una crate esistente');
-  await rowBtn('Love Train').click();
+  await menu('Love Train', 'Aggiungi a crate');
   await page.locator('.modal .pick-c label', { hasText: 'Peak time' }).click();
   await page.click('.modal [data-a=ok]');
   await page.waitForFunction(() => !document.querySelector('.modal'));
   check(JSON.stringify(crateOf('Peak time')) === '["Slow Jam"]', 'togliendo la spunta il pezzo esce dalla crate');
 
   console.log('Selezione multipla (pressione lunga)');
-  const rowOf = (t, scope = '#list') => page.locator(`${scope} .tune`).filter({ has: page.locator('.title', { hasText: t }) });
-  const longPress = async (loc) => {
-    const b = await loc.boundingBox();
-    await page.mouse.move(b.x + b.width * 0.3, b.y + b.height / 2);
-    await page.mouse.down(); await page.waitForTimeout(700); await page.mouse.up();
-    await page.waitForTimeout(450); // il click "fantasma" dopo la pressione lunga viene scartato per 400 ms
-  };
-  const swipeLeft = async (loc, dist = 220) => {
-    const b = await loc.boundingBox();
-    const x = b.x + b.width * 0.7, y = b.y + b.height / 2;
-    await page.mouse.move(x, y); await page.mouse.down();
-    await page.mouse.move(x - dist, y + 4, { steps: 12 }); await page.mouse.up();
-    await page.waitForTimeout(450);
-  };
   check((await page.textContent('#list .count')).includes('tieni premuto'), 'la lista spiega i gesti');
   await longPress(rowOf('Slow Jam'));
+  await page.waitForSelector('.modal.menu');
+  await shot('19-menu-pezzo');
+  await page.locator('.modal.menu .menu-b', { hasText: 'Seleziona' }).click();
   await page.waitForSelector('[data-sa=add]');
-  check(!(await page.isVisible('.modal')) && (await page.textContent('[data-sa=add]')) === 'Aggiungi a crate (1)', 'pressione lunga: parte la selezione con il pezzo premuto (senza aprirne la scheda)');
+  check(!(await page.isVisible('.modal')) && (await page.textContent('[data-sa=add]')) === 'Aggiungi a crate (1)', 'pressione lunga → Seleziona: parte la selezione con il pezzo premuto (senza aprirne la scheda)');
   check((await page.textContent('[data-sa=del]')) === 'Elimina (1)', 'dopo la selezione si può anche eliminare');
   await page.click('#sel-all');
   check((await page.textContent('[data-sa=add]')) === 'Aggiungi a crate (3)', '"Tutti" seleziona tutti i pezzi visibili');
@@ -612,7 +630,7 @@ const server = http.createServer((req, res) => {
     await page.waitForFunction(() => document.querySelectorAll('#list .tune').length === 2);
     check(lastDialogs.slice(-1)[0].includes('Togliere') && lastDialogs.slice(-1)[0].includes('Resta in All Tunes'), 'in una crate manuale lo swipe chiede conferma per togliere il pezzo dalla crate');
     check(crateOf('Tutto').length === 2 && tunesN() === 3, 'pezzo tolto dalla crate ma ancora in All Tunes');
-    await longPress(rowOf('Night Fever'));
+    await menu('Night Fever', 'Seleziona');
     await page.waitForSelector('[data-sa=del]');
     await rowOf('Slow Jam').locator('.title').click();
     check((await page.textContent('[data-sa=del]')) === 'Togli dalla crate (2)', 'in una crate la selezione offre "Togli dalla crate"');
@@ -641,7 +659,7 @@ const server = http.createServer((req, res) => {
     await swipeLeft(rowOf('Slow Jam'));
     await page.waitForFunction(() => document.querySelectorAll('#list .tune').length === 2);
     check(tunesN() === 2 && lastDialogs.slice(-1)[0].includes('Eliminare “Slow Jam'), 'in All Tunes lo swipe elimina il pezzo, dopo conferma');
-    await longPress(rowOf('Love Train'));
+    await menu('Love Train', 'Seleziona');
     await page.waitForSelector('[data-sa=del]');
     await page.click('#sel-all');
     await page.click('[data-sa=del]');

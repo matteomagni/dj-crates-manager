@@ -164,12 +164,20 @@ function tags(generi) {
   return splitG(generi).map((g) => `<span class="tag">${esc(g)}</span>`).join('');
 }
 
+/** Il disco senza l'artista davanti, se ripete quello del pezzo ("Aswad – Chasing…" → "Chasing…"). */
+function discOf(t) {
+  const d = String(t.disco || ''), a = String(t.artista || '').trim();
+  const m = a && d.toLowerCase().startsWith(a.toLowerCase()) ? d.slice(a.length).match(/^\s*[–—-]\s*(.+)$/) : null;
+  return m ? m[1] : d;
+}
+
+/** Riga di un pezzo: titolo – artista e BPM in evidenza; sotto lato, disco e generi. */
 function tuneRow(t, extra = '') {
   const b = fmtBpm(t.bpm);
   return `<li class="tune" data-id="${esc(t.track_id)}">
     <div class="info">
-      <div class="l1">${t.posizione ? `<span class="pos">${esc(t.posizione)}</span>` : ''}<span class="title">${esc(t.titolo)}</span><span class="artist">${esc(t.artista)}</span></div>
-      <div class="l2">${tags(t.generi)}${esc(t.disco)}</div>
+      <div class="l1"><span class="title">${esc(t.titolo)}</span>${t.artista ? `<span class="artist">${esc(t.artista)}</span>` : ''}</div>
+      <div class="l2">${t.posizione ? `<span class="pos">${esc(t.posizione)}</span>` : ''}${esc(discOf(t))}${tags(t.generi)}</div>
       ${t.in || t.out ? `<div class="inout">${t.in ? `<span><b>IN</b> ${esc(t.in)}</span>` : ''}${t.out ? `<span><b>OUT</b> ${esc(t.out)}</span>` : ''}</div>` : ''}
     </div>
     <div class="bpm ${b ? '' : 'none'}">${b || '–'}</div>${extra}</li>`;
@@ -678,15 +686,6 @@ function openTuneEditor(id) {
 
 // ------------------------------------------------------------ aggiungere pezzi alle crate
 
-/** Crate manuali che contengono il pezzo. */
-const tuneCrateIds = (id) => new Set(state.data.manual.filter((m) => m.track_id === id).map((m) => m.crate_id));
-
-/** Bottone accanto a ogni pezzo: "+" o quante crate manuali lo contengono. */
-function crateBtn(t) {
-  const n = tuneCrateIds(t.track_id).size;
-  return `<button class="btn small add-c ${n ? 'in' : ''}" data-act="crate" aria-label="Aggiungi a una crate">${n ? '✓' + n : '+'}</button>`;
-}
-
 /**
  * Mette uno o più pezzi in una o più crate manuali, o in una crate nuova.
  * Con un solo pezzo, togliere la spunta lo toglie dalla crate.
@@ -1121,9 +1120,9 @@ async function writeEach(ids, action, payload, verb) {
 }
 
 /**
- * Lista di pezzi con swipe (elimina) e pressione lunga (selezione multipla).
+ * Lista di pezzi con swipe (elimina) e pressione lunga (menu: Seleziona e le stesse azioni della selezione).
  * swipe: { run(id) } azione dello swipe, già con conferma.
- * actions: bottoni mostrati sotto la lista durante la selezione: { id, label, cls, run(ids) }.
+ * actions: azioni sui pezzi, nel menu della pressione lunga e sotto la lista durante la selezione: { id, label, cls, run(ids) }.
  */
 function pieceList(root, key, getList, { extra, onExtra, onRow, swipe, actions, emptyMsg, rerender }) {
   const sel = selOf(key);
@@ -1137,11 +1136,11 @@ function pieceList(root, key, getList, { extra, onExtra, onRow, swipe, actions, 
   const listEl = $('.piece-list', root);
   if (!sel) {
     mountList(listEl, key, getList, {
-      extra, onExtra, onRow, emptyMsg, hint: 'tieni premuto per selezionare, scorri a sinistra per eliminare',
+      extra, onExtra, onRow, emptyMsg, hint: 'tieni premuto per le azioni, scorri a sinistra per eliminare',
     });
     gestures($('.tunes', listEl), '.tune', {
       onSwipe: (id) => swipe.run(id),
-      onLong: (id) => startSel(key, id, rerender),
+      onLong: (id) => tuneMenu(id, actions, () => startSel(key, id, rerender)),
     });
     return;
   }
@@ -1174,6 +1173,24 @@ function pieceList(root, key, getList, { extra, onExtra, onRow, swipe, actions, 
   $('#sel-off', root).addEventListener('click', () => { endSel(); rerender(); });
   actions.forEach((a) => $(`[data-sa="${a.id}"]`, root).addEventListener('click', () => a.run([...sel])));
   upd();
+}
+
+/** Menu della pressione lunga su un pezzo: Seleziona, poi le azioni della lista. */
+function tuneMenu(id, actions, select) {
+  const t = state.data.tunes.find((x) => x.track_id === id);
+  if (!t) return;
+  const m = modal(`
+    <div class="menu-h"><b>${esc(t.titolo)}</b>${t.artista ? ` <span>– ${esc(t.artista)}</span>` : ''}</div>
+    <button class="menu-b" data-m="sel">Seleziona</button>
+    ${actions.map((a) => `<button class="menu-b ${a.cls === 'danger' ? 'danger' : ''}" data-m="${a.id}">${esc(a.label)}</button>`).join('')}
+    <button class="menu-b cancel" data-m="cancel">Annulla</button>`, 'menu');
+  m.el.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-m]');
+    if (!b) return;
+    m.close();
+    if (b.dataset.m === 'sel') select();
+    else { const a = actions.find((x) => x.id === b.dataset.m); if (a) a.run([id]); }
+  });
 }
 
 const tuneName = (id) => (state.data.tunes.find((t) => t.track_id === id) || {}).titolo || 'pezzo';
@@ -1228,8 +1245,6 @@ function renderTunes() {
   v.innerHTML = '<div class="g-filter" id="gf"></div><div id="list"></div>';
   const tunes = genreFilter($('#gf'), 'all', () => state.data.tunes, again);
   pieceList($('#list'), 'all', tunes, {
-    extra: crateBtn,
-    onExtra: (tid) => openAddToCrate([tid], again),
     onRow: openTuneEditor,
     swipe: { run: (id) => deleteTunes([id], again) },
     actions: [
@@ -1377,11 +1392,6 @@ function renderCrate(id) {
   const shown = genreFilter($('#gf'), 'crate:' + id, () => crateTunes(c), again);
   pieceList($('#list'), 'crate:' + id, shown, {
     onRow: openTuneEditor,
-    extra: (t) => crateBtn(t) + (manual ? '<button class="btn small x" data-act="rm" aria-label="Togli dalla crate">✕</button>' : ''),
-    onExtra: (tid, act) => {
-      if (act === 'crate') return openAddToCrate([tid], again);
-      removeFromCrate(c, [tid], again);
-    },
     // in una crate manuale lo swipe toglie il pezzo dalla crate; in una dinamica (per genere) lo elimina da All Tunes
     swipe: { run: (tid) => (manual ? removeFromCrate(c, [tid], again) : deleteTunes([tid], again)) },
     actions: [
