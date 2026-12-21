@@ -6,7 +6,7 @@ I dati stanno in un foglio Google, la web app si installa sul telefono Android.
 ```
 docs/           la web app (pubblicata con GitHub Pages)
 apps-script/    Code.gs, il "backend" da incollare nel foglio Google
-tests/e2e.js    test automatico con Google, Discogs, Deezer e YouTube simulati
+tests/e2e.js    test automatico con Google, Discogs, Deezer, YouTube, testi e Claude simulati
 ```
 
 ## 1. Token Discogs (2 minuti)
@@ -107,6 +107,41 @@ Per includerli entrambi, crea la crate con `disco, italo-disco`.
 L'app prova a prenderli da Deezer (prima per codice a barre, poi per artista + titolo, accettando solo
 titoli che corrispondono). Spesso non ci sono, soprattutto per i vinili: il tap tempo è il metodo affidabile.
 Batti almeno 8 colpi; ÷2 e ×2 correggono se hai battuto a metà o al doppio.
+
+### Testi: avvisi e "conscious"
+Quando scegli i pezzi di un disco, dopo i BPM l'app cerca il testo di ogni pezzo e lo confronta con un **elenco di parole**:
+- **⚠ Possibile: omofobia / violenza / volgare** sotto la scheda del pezzo. È un *suggerimento*: tocca **Leggi il testo**
+  per vedere le righe con le parole trovate, evidenziate (rosso omofobia, arancio violenza, giallo volgare,
+  verde conscious); **Apri il testo completo** mostra tutto il testo. Poi decidi tu: **Ignora** toglie l'avviso; dal testo puoi anche rimetterlo.
+  Gli avvisi si salvano nella colonna `avvisi` di All Tunes e compaiono in rosso sotto il pezzo nelle liste
+  (la ricerca li trova: cerca "omofobia"). Si correggono dalla scheda del pezzo.
+- etichetta verde **conscious** in cima alla scheda se il testo parla di giustizia sociale, diritti, uguaglianza, antirazzismo o pace:
+  il genere **conscious** viene aggiunto in automatico (puoi toglierlo dai generi), così puoi farci una crate dinamica.
+  Un pezzo con parole omofobe non è mai conscious.
+- "Testo non trovato online" o "Strumentale" quando non c'è niente da valutare.
+
+**Pezzi già in collezione:** nella scheda di un pezzo, **Testo** apre il testo completo e **Usa questi avvisi** li copia
+nella scheda (poi Salva). Per più pezzi: tieni premuto un pezzo → Seleziona (o "Tutti") → **⚠ Testi**: vedi per ogni pezzo
+cosa cambierebbe (avvisi di prima → nuovi, + conscious), apri il testo con **Leggi** e applichi solo quelli spuntati.
+
+**L'elenco di parole** è nel tab **Parole** del foglio e si modifica dall'app: **Impostazioni → ⚠ Parole da segnalare nei testi**.
+Aggiungi o togli parole per categoria; sotto, **Prova su un testo** mostra subito cosa viene segnalato con l'elenco
+che stai modificando (parte dall'ultimo testo che hai aperto). Poi **Salva elenco**; **Ripristina quelle di base** torna all'elenco iniziale.
+- `*` vuol dire qualsiasi finale: `kill*` trova kill, killer, killing; spazi e trattini sono uguali (`chi chi man` = `chi-chi man`).
+- Quante parole servono: omofobia 1; violenza almeno 4 (anche ripetute: un pezzo contro la guerra nomina le armi una volta o due);
+  volgare almeno 2; conscious almeno 3 parole diverse.
+- Le parole non capiscono il contesto: "Murderer" di Buju Banton o "Police and Thieves" condannano la violenza ma
+  vengono segnalati. Per questo il ⚠ è solo un suggerimento.
+
+I testi vengono da **LRCLIB** (lrclib.net) e, se lì non c'è, da **lyrics.ovh**: entrambi gratuiti e senza chiave.
+Cerca il titolo senza le parentesi (`Love Train (Extended Mix)` → `Love Train`), prima con l'artista completo e poi con il primo.
+Su 30 pezzi reggae e dancehall provati ha trovato 27 testi. Per dub, version e strumentali spesso non trova niente, ed è normale.
+
+Facoltativo: con la proprietà dello script **`ANTHROPIC_API_KEY`** (una chiave API di Claude, a pagamento, separata
+dall'abbonamento Claude) il giudizio lo dà Claude invece dell'elenco di parole. I testi vengono mandati ad Anthropic,
+che per questo modello li conserva fino a 30 giorni.
+
+Dopo l'aggiornamento di `Code.gs` la colonna `avvisi` e il tab `Parole` (con l'elenco di base) vengono creati da soli.
 
 ### Playlist su YouTube
 In ogni crate, **♫ Crea playlist YouTube**: per ogni pezzo l'app cerca la versione del tuo disco

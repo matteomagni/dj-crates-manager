@@ -232,3 +232,43 @@ body.has-fab .toast { bottom: calc(156px + env(safe-area-inset-bottom)); }
 .menu-b { display: block; width: 100%; text-align: left; background: none; border: 0; border-bottom: 1px solid var(--line); padding: 15px 6px; font-size: 17px; cursor: pointer; }
 .menu-b.danger { color: var(--danger); }
 .menu-b.cancel { text-align: center; color: var(--muted); border: 0; }
+
+/* testi: avvisi e conscious */
+:root { --m-omofobia: #ff5a5a; --m-violenza: #ff8a3d; --m-volgare: #e0b23a; --m-conscious: #4fd18b; }
+.tune .tag.warn { background: rgba(255, 90, 90, .18); color: var(--danger); }
+.tune .tag.conscious, .review .tag.conscious { background: rgba(79, 209, 139, .18); color: var(--ok); }
+.review .pos .tag { display: inline-block; font-size: 11px; font-weight: 600; line-height: 17px; padding: 0 8px; margin-left: 8px; border-radius: 99px; vertical-align: 2px; }
+.lyr { margin-top: 10px; padding: 8px 10px; border-radius: 8px; font-size: 13px; }
+.lyr.none { color: var(--muted); background: var(--card2); }
+.lyr.link { display: block; width: 100%; text-align: left; border: 0; font: inherit; font-size: 13px; cursor: pointer; }
+.lyr.warn { display: flex; gap: 8px; align-items: center; background: rgba(255, 90, 90, .1); border: 1px solid rgba(255, 90, 90, .4); padding: 6px 6px 6px 10px; }
+.lyr .flag { flex: 1; background: none; border: 0; color: var(--text); font: inherit; font-size: 13px; text-align: left; padding: 2px 0; cursor: pointer; }
+.lyr .flag b { color: var(--danger); display: block; }
+.lyr .flag span { color: var(--muted); text-decoration: underline; font-size: 12px; }
+.lyr-sum { background: var(--card2); border-radius: 8px; padding: 10px 12px; font-size: 13.5px; margin: 10px 0; }
+.lyr-sum.warn { background: rgba(255, 90, 90, .1); border: 1px solid rgba(255, 90, 90, .4); }
+.lyr-sum.warn b { color: var(--danger); }
+.lyr-sum .ok { color: var(--ok); }
+.lyrics { white-space: pre-wrap; font-size: 14px; line-height: 1.55; background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 12px; margin-top: 10px; max-height: 50vh; overflow: auto; }
+.lyrics mark { border-radius: 3px; padding: 0 2px; color: #111; font-weight: 600; }
+.m-omofobia { --m: var(--m-omofobia); } .m-violenza { --m: var(--m-violenza); } .m-volgare { --m: var(--m-volgare); } .m-conscious { --m: var(--m-conscious); }
+.lyrics mark { background: var(--m); }
+.chip.m-omofobia, .chip.m-violenza, .chip.m-volgare, .chip.m-conscious { background: color-mix(in srgb, var(--m) 20%, transparent); color: var(--m); border: 1px solid color-mix(in srgb, var(--m) 45%, transparent); }
+.wcat h3 { display: flex; align-items: center; gap: 6px; color: var(--text); }
+.wcat .rule { color: var(--muted); font-weight: 400; font-size: 13px; }
+.wcat .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--m); }
+.wcat .chip.w { font-size: 13px; padding: 3px 4px 3px 10px; display: inline-flex; align-items: center; gap: 2px; }
+.wcat .chip.w button { background: none; border: 0; color: inherit; font-size: 12px; padding: 0 6px; cursor: pointer; opacity: .8; }
+.wcat .add { margin-top: 8px; }
+textarea { width: 100%; background: var(--card); color: var(--text); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; font: inherit; font-size: 14px; resize: vertical; }
+.lchk { list-style: none; margin: 10px 0 0; padding: 0; }
+.lchk li { display: flex; gap: 10px; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.lchk li:not(.chg) { opacity: .7; }
+.lchk input { width: 22px; height: 22px; flex: none; }
+.lchk .cb-ph { width: 22px; flex: none; }
+.lchk .grow { flex: 1; min-width: 0; }
+.lchk .t { font-weight: 600; font-size: 14px; }
+.lchk .m { margin-top: 4px; font-size: 12px; display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+.lyrics[hidden], .lyrics-modal h3[hidden] { display: none; }
+.lyrics .gap { color: var(--muted); }
+.lyrics.full { max-height: 60vh; }

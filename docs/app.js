@@ -8,7 +8,7 @@ const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) =>
 
 const LS_CFG = 'cd.cfg';
 const LS_DATA = 'cd.data';
-const EMPTY = { tunes: [], discs: [], crates: [], manual: [] };
+const EMPTY = { tunes: [], discs: [], crates: [], manual: [], words: [] };
 
 const state = {
   cfg: JSON.parse(localStorage.getItem(LS_CFG) || '{}'),
@@ -121,7 +121,7 @@ function filterSort(list, q, desc) {
   const words = String(q || '').toLowerCase().split(/\s+/).filter(Boolean);
   const out = list.filter((t) => {
     if (!words.length) return true;
-    const hay = [t.titolo, t.artista, t.generi, t.disco, t.posizione, t.in, t.out].join(' ').toLowerCase();
+    const hay = [t.titolo, t.artista, t.generi, t.disco, t.posizione, t.in, t.out, t.avvisi].join(' ').toLowerCase();
     return words.every((w) => hay.includes(w));
   });
   const val = (t) => (fmtBpm(t.bpm) === '' ? null : Number(t.bpm));
@@ -161,7 +161,157 @@ function genreFilter(root, key, getList, onChange) {
 }
 
 function tags(generi) {
-  return splitG(generi).map((g) => `<span class="tag">${esc(g)}</span>`).join('');
+  return splitG(generi).map((g) => `<span class="tag${g === 'conscious' ? ' conscious' : ''}">${esc(g)}</span>`).join('');
+}
+
+/** Avvisi sul testo (violenza, omofobia, volgare): etichette rosse nella riga del pezzo. */
+function warnTags(avvisi) {
+  return splitG(avvisi).map((a) => `<span class="tag warn">⚠ ${esc(a)}</span>`).join('');
+}
+
+// ------------------------------------------------------------ testi: elenco di parole
+
+/** Categorie dell'elenco (tab "Parole" del foglio) e quante parole servono per segnalare. */
+const WORD_CATS = [
+  { k: 'omofobia', label: 'Omofobia', min: 1, rule: 'basta 1 parola' },
+  { k: 'violenza', label: 'Violenza', min: 4, rule: 'almeno 4 parole, anche ripetute' },
+  { k: 'volgare', label: 'Volgare', min: 2, rule: 'almeno 2 parole, anche ripetute' },
+  { k: 'conscious', label: 'Conscious', min: 3, rule: 'almeno 3 parole diverse' },
+];
+const WARN_CATS = ['omofobia', 'violenza', 'volgare'];
+
+/** "kill*" → kill, killer, killing; spazi e trattini intercambiabili ("chi chi man" = "chi-chi man"). */
+function wordRe(w) {
+  const p = String(w).toLowerCase().trim().replace(/[\s-]+/g, ' ').split('').map((ch) =>
+    ch === '*' ? "[\\p{L}\\p{N}']*" : ch === ' ' ? '[\\s\\-]*' : ch.replace(/[.+?^${}()|[\]\\]/g, '\\$&')).join('');
+  return new RegExp(`(?<![\\p{L}\\p{N}])${p}(?![\\p{L}\\p{N}])`, 'giu');
+}
+
+/** Le parole dell'elenco trovate nel testo, senza sovrapposizioni (vince la più lunga). */
+function lyricMatches(text, words) {
+  const s = String(text || '').replace(/[’`]/g, "'");
+  const all = [];
+  (words || []).forEach(({ categoria, parola }) => {
+    if (!String(parola || '').replace(/[\s*-]/g, '')) return;
+    let re;
+    try { re = wordRe(parola); } catch (e) { return; }
+    for (const m of s.matchAll(re)) if (m[0]) all.push({ start: m.index, end: m.index + m[0].length, cat: categoria, text: m[0] });
+  });
+  all.sort((a, b) => a.start - b.start || (b.end - b.start) - (a.end - a.start));
+  const out = [];
+  let last = -1;
+  all.forEach((m) => { if (m.start >= last) { out.push(m); last = m.end; } });
+  return out;
+}
+
+/** Suggerimento dall'elenco di parole: { avvisi, conscious, by: {cat: {n, words}}, matches, motivo }. */
+function judgeLyrics(text, words = state.data.words) {
+  const matches = lyricMatches(text, words);
+  const by = {};
+  WORD_CATS.forEach((c) => { by[c.k] = { n: 0, words: [] }; });
+  matches.forEach((m) => {
+    const b = by[m.cat];
+    if (!b) return;
+    b.n++;
+    const w = m.text.toLowerCase();
+    if (!b.words.includes(w)) b.words.push(w);
+  });
+  const min = (k) => WORD_CATS.find((c) => c.k === k).min;
+  const avvisi = WARN_CATS.filter((k) => by[k].n >= min(k));
+  const conscious = !by.omofobia.n && by.conscious.words.length >= min('conscious') && by.conscious.n > by.violenza.n;
+  const q = (ws) => ws.slice(0, 3).map((w) => `“${w}”`).join(', ') + (ws.length > 3 ? '…' : '');
+  const motivo = [...avvisi, ...(conscious ? ['conscious'] : [])]
+    .map((k) => `${k}: ${q(by[k].words)}${by[k].n > by[k].words.length ? ` (${by[k].n} volte)` : ''}`).join('; ');
+  return { avvisi, conscious, by, matches, motivo, metodo: 'parole' };
+}
+
+/** Il testo con le parole trovate evidenziate, colorate per categoria. */
+function highlightLyrics(text, matches) {
+  const s = String(text || '').replace(/[’`]/g, "'");
+  let html = '', i = 0;
+  matches.forEach((m) => {
+    html += esc(s.slice(i, m.start)) + `<mark class="m-${esc(m.cat)}">${esc(s.slice(m.start, m.end))}</mark>`;
+    i = m.end;
+  });
+  return html + esc(s.slice(i));
+}
+
+/** Solo le righe con parole segnalate (al massimo 8), evidenziate; "…" dove ci sono righe saltate. */
+function lyricExcerpt(text, matches) {
+  const s = String(text || '').replace(/[’`]/g, "'");
+  const lines = [];
+  let pos = 0;
+  s.split('\n').forEach((l) => { lines.push({ start: pos, end: pos + l.length }); pos += l.length + 1; });
+  const hit = lines.filter((l) => matches.some((m) => m.start >= l.start && m.start < l.end)).slice(0, 8);
+  let prev = -1;
+  return hit.map((l) => {
+    const i = lines.indexOf(l);
+    const gap = prev >= 0 && i > prev + 1 ? '<span class="gap">…</span>\n' : '';
+    prev = i;
+    const ms = matches.filter((m) => m.start >= l.start && m.end <= l.end).map((m) => ({ ...m, start: m.start - l.start, end: m.end - l.start }));
+    return gap + highlightLyrics(s.slice(l.start, l.end), ms);
+  }).join('\n');
+}
+
+/** Esito del testo per la revisione: il ⚠ è un suggerimento e apre il testo completo. */
+function lyricBox(t) {
+  const r = t.lyr;
+  if (!r) return '';
+  if (r.stato === 'non trovato') return '<div class="lyr none">Testo non trovato online</div>';
+  if (r.stato === 'strumentale') return `<div class="lyr none">Strumentale${r.fonte ? ' (' + esc(r.fonte) + ')' : ''}</div>`;
+  const warn = splitG(t.avvisi);
+  if (warn.length) {
+    return `<div class="lyr warn"><button class="flag" data-lyr-open>
+        <b>⚠ Possibile: ${esc(warn.join(', '))}</b><span>Leggi il testo</span></button>
+      <button class="btn small" data-lyr-x>Ignora</button></div>`;
+  }
+  const ignored = (r.avvisi || []).length;
+  return `<button class="lyr none link" data-lyr-open>${ignored ? 'Avviso ignorato' : 'Testo: nessun avviso'} · <u>Leggi il testo</u></button>`;
+}
+
+/**
+ * Testo completo con le parole dell'elenco evidenziate.
+ * actions: [{ label, primary, fn }] in fondo, oltre a "Chiudi".
+ */
+function openLyrics(t, r, actions = []) {
+  const j = judgeLyrics(r.testo);
+  state.lyricSample = r.testo; // per provare l'elenco di parole su questo testo
+  const cnt = WORD_CATS.filter((c) => j.by[c.k].n)
+    .map((c) => `<span class="chip m-${c.k}">${c.label} ${j.by[c.k].n}</span>`).join('');
+  const sugg = r.metodo === 'Claude'
+    ? `<b>Claude:</b> ${(r.avvisi || []).length ? '⚠ ' + esc(r.avvisi.join(', ')) : 'nessun avviso'}${r.conscious ? ' · conscious' : ''}${r.motivo ? `<br>${esc(r.motivo)}` : ''}`
+    : j.avvisi.length
+      ? `<b>⚠ Possibile: ${esc(j.avvisi.join(', '))}</b><br>È un suggerimento dell'elenco di parole: leggi il testo e decidi tu.`
+      : `Nessun avviso dall'elenco di parole${j.conscious ? ' · <b class="ok">conscious</b>' : ''}.`;
+  const m = modal(`
+    <h2>${esc(t.titolo)}</h2>
+    <p class="hint">${esc(t.artista)}${r.fonte ? ' · testo da ' + esc(r.fonte) : ''}</p>
+    <div class="lyr-sum ${j.avvisi.length ? 'warn' : ''}">${sugg}</div>
+    ${cnt ? `<div class="chips">${cnt}</div>` : ''}
+    ${j.matches.length ? `<h3>Righe segnalate</h3><div class="lyrics excerpt">${lyricExcerpt(r.testo, j.matches)}</div>` : ''}
+    <div class="lyrics full" hidden>${highlightLyrics(r.testo, j.matches)}</div>
+    <div class="row" style="margin-top:10px">
+      <button class="btn grow" data-x="full">Apri il testo completo</button>
+      <button class="btn" data-x="words">Modifica parole</button>
+    </div>
+    <div class="actions">${actions.map((a, i) => `<button class="btn ${a.primary ? 'primary' : ''}" data-x="${i}">${esc(a.label)}</button>`).join('')}
+      <button class="btn" data-x="close">Chiudi</button></div>`, 'lyrics-modal');
+  m.el.addEventListener('click', (e) => {
+    const x = e.target.closest('[data-x]')?.dataset.x;
+    if (!x) return;
+    if (x === 'close') return m.close();
+    if (x === 'full') {
+      const full = $('.lyrics.full', m.el), ex = $('.lyrics.excerpt', m.el);
+      full.hidden = !full.hidden;
+      if (ex) { ex.hidden = !full.hidden; ex.previousElementSibling.hidden = !full.hidden; }
+      e.target.closest('[data-x]').textContent = full.hidden ? 'Apri il testo completo' : (ex ? 'Solo le righe segnalate' : 'Chiudi il testo completo');
+      return;
+    }
+    if (x === 'words') { $$('.modal').forEach((el) => el.remove()); location.hash = '#words'; return; }
+    m.close();
+    actions[Number(x)].fn(j);
+  });
+  return m;
 }
 
 /** Il disco senza l'artista davanti, se ripete quello del pezzo ("Aswad – Chasing…" → "Chasing…"). */
@@ -177,7 +327,7 @@ function tuneRow(t, extra = '') {
   return `<li class="tune" data-id="${esc(t.track_id)}">
     <div class="info">
       <div class="l1"><span class="title">${esc(t.titolo)}</span>${t.artista ? `<span class="artist">${esc(t.artista)}</span>` : ''}</div>
-      <div class="l2">${t.posizione ? `<span class="pos">${esc(t.posizione)}</span>` : ''}${esc(discOf(t))}${tags(t.generi)}</div>
+      <div class="l2">${t.posizione ? `<span class="pos">${esc(t.posizione)}</span>` : ''}${esc(discOf(t))}${tags(t.generi)}${warnTags(t.avvisi)}</div>
       ${t.in || t.out ? `<div class="inout">${t.in ? `<span><b>IN</b> ${esc(t.in)}</span>` : ''}${t.out ? `<span><b>OUT</b> ${esc(t.out)}</span>` : ''}</div>` : ''}
     </div>
     <div class="bpm ${b ? '' : 'none'}">${b || '–'}</div>${extra}</li>`;
@@ -428,7 +578,7 @@ async function goReview() {
   }
   f.review = picked.map((t) => ({
     posizione: t.posizione, titolo: t.titolo, artista: t.artista,
-    generi: withCrateGenre(c, cleanG((rel.stili || []).join(','))), bpm: '', in: '', out: '', fonte: '',
+    generi: withCrateGenre(c, cleanG((rel.stili || []).join(','))), bpm: '', in: '', out: '', fonte: '', avvisi: '', lyr: null,
   }));
   busy('Cerco i BPM…');
   try {
@@ -436,6 +586,23 @@ async function goReview() {
     bpms.forEach((b, i) => { if (b) { f.review[i].bpm = b.bpm; f.review[i].fonte = b.fonte; } });
   } catch (e) {
     toast('BPM automatici non disponibili: usa il tap tempo', true);
+  }
+  busy('Cerco i testi…');
+  try {
+    const lyr = await api('lyrics', { tracks: f.review.map((t) => ({ titolo: t.titolo, artista: t.artista })) });
+    (lyr || []).forEach((r, i) => {
+      const t = f.review[i];
+      if (!r || !t) return;
+      if (r.stato === 'trovato' && r.metodo !== 'Claude') {
+        const j = judgeLyrics(r.testo);
+        Object.assign(r, { avvisi: j.avvisi, conscious: j.conscious, motivo: j.motivo, metodo: j.metodo });
+      }
+      t.lyr = r;
+      t.avvisi = cleanG((r.avvisi || []).join(','));
+      if (r.conscious) t.generi = cleanG(t.generi + ',conscious');
+    });
+  } catch (e) {
+    toast('Controllo dei testi non disponibile', true);
   }
   busy(false);
   f.step = 'review';
@@ -575,7 +742,7 @@ function renderScanStep() {
       </div>
       <div class="review">${f.review.map((t, i) => `
         <div class="card" data-i="${i}">
-          <div class="pos">${esc(t.posizione)}</div>
+          <div class="pos">${esc(t.posizione)}${t.lyr && t.lyr.conscious ? '<span class="tag conscious" title="conscious: aggiunto ai generi">conscious</span>' : ''}</div>
           <label class="f">Titolo</label><input type="text" data-k="titolo" value="${esc(t.titolo)}">
           <label class="f">Artista</label><input type="text" data-k="artista" value="${esc(t.artista)}">
           <label class="f">Generi (separati da virgola)</label><input type="text" data-k="generi" autocapitalize="none" class="g-in" value="${esc(t.generi)}">
@@ -584,6 +751,7 @@ function renderScanStep() {
             <button class="btn" data-tap>Tap tempo</button></div>
           <div class="src">${t.fonte ? 'BPM da ' + esc(t.fonte) + ': verificalo sul tuo disco' : 'BPM non trovato online: usa il tap tempo'}</div>
           ${inOutFields(t)}
+          ${lyricBox(t)}
         </div>`).join('')}</div>
       <button class="btn primary big" id="save" style="margin-top:16px">${(() => {
         const c = flowCrate();
@@ -591,9 +759,19 @@ function renderScanStep() {
       })()} (${f.review.length + (flowCrate() ? (f.existing || []).length : 0)})</button>`;
     const sync = () => $$('.review .card').forEach((card) => {
       const t = f.review[Number(card.dataset.i)];
-      $$('[data-k]', card).forEach((inp) => { t[inp.dataset.k] = inp.value; });
+      $$('[data-k]', card).forEach((inp) => { t[inp.dataset.k] = inp.dataset.k === 'bpm' ? inp.value.replace(',', '.') : inp.value; });
     });
     $('#back').addEventListener('click', () => { sync(); f.step = 'release'; renderScan(); });
+    const setWarn = (t, on) => { sync(); t.avvisi = on ? cleanG((t.lyr.avvisi || []).join(',')) : ''; renderScan(); };
+    $$('[data-lyr-x]').forEach((b) => b.addEventListener('click', () => setWarn(f.review[Number(b.closest('.card').dataset.i)], false)));
+    $$('[data-lyr-open]').forEach((b) => b.addEventListener('click', () => {
+      const t = f.review[Number(b.closest('.card').dataset.i)];
+      sync();
+      const on = splitG(t.avvisi).length;
+      const acts = on ? [{ label: 'Ignora l\'avviso', fn: () => setWarn(t, false) }]
+        : (t.lyr.avvisi || []).length ? [{ label: 'Rimetti l\'avviso', primary: true, fn: () => setWarn(t, true) }] : [];
+      openLyrics(t, t.lyr, acts);
+    }));
     $$('[data-tap]').forEach((b) => b.addEventListener('click', async () => {
       const card = b.closest('.card');
       const inp = $('[data-k=bpm]', card);
@@ -606,7 +784,7 @@ function renderScanStep() {
       const c = flowCrate();
       await write('saveDisc', {
         disc: { ...rel, barcode: f.scanned || rel.barcode },
-        tracks: f.review.map((t) => ({ ...t, generi: cleanG(t.generi), bpm: String(t.bpm).replace(',', '.') })),
+        tracks: f.review.map(({ lyr, ...t }) => ({ ...t, generi: cleanG(t.generi), avvisi: cleanG(t.avvisi), bpm: String(t.bpm).replace(',', '.') })),
       });
       const n = f.review.length;
       let msg = `${n === 1 ? 'Pezzo salvato' : n + ' pezzi salvati'} in All Tunes`;
@@ -647,9 +825,11 @@ function openTuneEditor(id) {
     <div class="bpm-in"><input type="text" inputmode="decimal" data-k="bpm" value="${esc(fmtBpm(t.bpm))}">
       <button class="btn" data-a="tap">Tap tempo</button></div>
     ${inOutFields(t)}
+    <label class="f">Avvisi sul testo (es. violenza, omofobia, volgare)</label><input type="text" data-k="avvisi" autocapitalize="none" value="${esc(t.avvisi)}" placeholder="nessuno">
     ${manual.length ? `<label class="f">Crate manuali</label>
       <div class="chips">${manual.map((c) => `<label class="chip"><input type="checkbox" value="${esc(c.crate_id)}" ${mine.has(c.crate_id) ? 'checked' : ''}> ${esc(c.nome)}</label>`).join('')}</div>` : ''}
     <div class="actions">${t.youtube ? `<a class="btn small" href="${esc(t.youtube)}" target="_blank" rel="noopener">YouTube</a>` : ''}
+      <button class="btn small" data-a="lyrics">Testo</button>
       <button class="btn small" data-a="disc">Apri disco</button></div>
     <div class="actions">
       <button class="btn danger" data-a="del">Elimina</button>
@@ -667,6 +847,21 @@ function openTuneEditor(id) {
       return;
     }
     if (a === 'disc') { m.close(); return openStoredDisc(t.disc_id); }
+    if (a === 'lyrics') {
+      const cur = { titolo: $('[data-k=titolo]', m.el).value, artista: $('[data-k=artista]', m.el).value };
+      busy('Cerco il testo…');
+      let r;
+      try { [r] = await api('lyrics', { tracks: [cur] }); } finally { busy(false); }
+      if (!r || r.stato !== 'trovato') return toast(r && r.stato === 'strumentale' ? 'Strumentale: non c\'è testo' : 'Testo non trovato online', true);
+      openLyrics(cur, r, [{ label: 'Usa questi avvisi', primary: true, fn: (j) => {
+        const v = r.metodo === 'Claude' ? { avvisi: r.avvisi || [], conscious: r.conscious } : j;
+        $('[data-k=avvisi]', m.el).value = cleanG(v.avvisi.join(','));
+        const g = $('[data-k=generi]', m.el);
+        if (v.conscious) g.value = cleanG(g.value + ',conscious');
+        toast('Avvisi aggiornati: premi Salva per tenerli');
+      } }]);
+      return;
+    }
     if (a === 'del') {
       if (!confirm(`Eliminare “${t.titolo}” da All Tunes e da tutte le crate?`)) return;
       await write('deleteTune', { track_id: id }, 'Elimino…');
@@ -677,6 +872,7 @@ function openTuneEditor(id) {
       const tune = { track_id: id };
       $$('[data-k]', m.el).forEach((inp) => { tune[inp.dataset.k] = inp.value; });
       tune.generi = cleanG(tune.generi);
+      tune.avvisi = cleanG(tune.avvisi);
       const crate_ids = $$('.chips input:checked', m.el).map((c) => c.value);
       await write('updateTune', { tune, crate_ids });
       m.close(); toast('Salvato'); route();
@@ -1236,6 +1432,80 @@ function deleteCrates(ids, after) {
   });
 }
 
+// ------------------------------------------------------------ controllo dei testi di pezzi già salvati
+
+/**
+ * Cerca i testi dei pezzi scelti e propone avvisi e "conscious": si vede cosa cambia,
+ * si apre il testo di ognuno e si applica solo quello che si spunta.
+ */
+async function checkLyrics(ids, after) {
+  const tunes = ids.map((id) => state.data.tunes.find((t) => t.track_id === id)).filter(Boolean);
+  if (!tunes.length) return;
+  const res = [];
+  try {
+    for (let i = 0; i < tunes.length; i += 10) {
+      busy(tunes.length > 10 ? `Cerco i testi ${i + 1}–${Math.min(i + 10, tunes.length)} di ${tunes.length}…` : 'Cerco i testi…');
+      const part = tunes.slice(i, i + 10);
+      res.push(...await api('lyrics', { tracks: part.map((t) => ({ titolo: t.titolo, artista: t.artista })) }));
+    }
+  } finally { busy(false); }
+  const rows = tunes.map((t, i) => {
+    const r = res[i] || { stato: 'non trovato' };
+    if (r.stato !== 'trovato') return { t, r };
+    const v = r.metodo === 'Claude' ? { avvisi: r.avvisi || [], conscious: !!r.conscious } : judgeLyrics(r.testo);
+    const avvisi = cleanG(v.avvisi.join(','));
+    const addC = v.conscious && !splitG(t.generi).includes('conscious');
+    const changed = avvisi !== cleanG(t.avvisi) || addC;
+    return { t, r, avvisi, addC, changed };
+  });
+  const found = rows.filter((x) => x.r.stato === 'trovato').length;
+  const nChanged = rows.filter((x) => x.changed).length;
+  const chip = (a) => splitG(a).map((w) => `<span class="chip m-${esc(w)}">⚠ ${esc(w)}</span>`).join('') || '<span class="hint">nessun avviso</span>';
+  const m = modal(`
+    <h2>Controllo dei testi</h2>
+    <p class="hint">${found} testi trovati su ${rows.length}${nChanged ? ` · ${nChanged} da aggiornare: spunta quelli da applicare` : ' · niente da cambiare'}.
+      Sono suggerimenti dell'elenco di parole: “Leggi” apre il testo completo.</p>
+    <ul class="lchk">${rows.map((x, i) => `
+      <li class="${x.changed ? 'chg' : ''}">
+        ${x.changed ? `<input type="checkbox" data-i="${i}" checked aria-label="Applica a ${esc(x.t.titolo)}">` : '<span class="cb-ph"></span>'}
+        <div class="grow"><div class="t">${esc(x.t.titolo)} <span class="hint">– ${esc(x.t.artista)}</span></div>
+          <div class="m">${x.r.stato === 'trovato'
+            ? (x.changed
+              ? `${cleanG(x.t.avvisi) !== x.avvisi ? `${chip(x.t.avvisi)} → ${chip(x.avvisi)}` : chip(x.avvisi)}${x.addC ? ' <span class="chip m-conscious">+ conscious</span>' : ''}`
+              : `nessuna modifica · ${chip(x.avvisi)}`)
+            : `<span class="hint">${x.r.stato === 'strumentale' ? 'strumentale' : 'testo non trovato'}</span>`}</div></div>
+        ${x.r.stato === 'trovato' ? `<button class="btn small" data-read="${i}">Leggi</button>` : ''}
+      </li>`).join('')}</ul>
+    <div class="actions"><button class="btn" data-a="cancel">${nChanged ? 'Annulla' : 'Chiudi'}</button>
+      ${nChanged ? `<button class="btn primary" data-a="ok">Applica (${nChanged})</button>` : ''}</div>`);
+  const count = () => {
+    const n = $$('.lchk input:checked', m.el).length;
+    const ok = $('[data-a=ok]', m.el);
+    if (ok) { ok.textContent = `Applica (${n})`; ok.disabled = !n; }
+  };
+  m.el.addEventListener('change', count);
+  m.el.addEventListener('click', (e) => safe(async () => {
+    const rd = e.target.closest('[data-read]');
+    if (rd) { const x = rows[Number(rd.dataset.read)]; return openLyrics(x.t, x.r); }
+    const a = e.target.closest('[data-a]')?.dataset.a;
+    if (a === 'cancel') return m.close();
+    if (a !== 'ok') return;
+    const pick = $$('.lchk input:checked', m.el).map((cb) => rows[Number(cb.dataset.i)]);
+    if (!pick.length) return;
+    await writeEach(pick.map((x) => x.t.track_id), 'updateTune', (id) => {
+      const x = pick.find((y) => y.t.track_id === id);
+      const t = x.t;
+      return { tune: {
+        track_id: id, titolo: t.titolo, artista: t.artista, bpm: t.bpm, in: t.in, out: t.out,
+        generi: x.addC ? cleanG(t.generi + ',conscious') : t.generi, avvisi: x.avvisi,
+      } };
+    }, 'Aggiorno');
+    m.close();
+    toast(pick.length === 1 ? 'Pezzo aggiornato' : `${pick.length} pezzi aggiornati`);
+    if (after) after();
+  }));
+}
+
 // ------------------------------------------------------------ viste
 
 function renderTunes() {
@@ -1249,6 +1519,7 @@ function renderTunes() {
     swipe: { run: (id) => deleteTunes([id], again) },
     actions: [
       { id: 'add', label: 'Aggiungi a crate', cls: 'primary', run: (ids) => openAddToCrate(ids, () => { endSel(); again(); }) },
+      { id: 'lyr', label: '⚠ Testi', run: (ids) => safe(() => checkLyrics(ids, () => { endSel(); again(); })) },
       { id: 'del', label: 'Elimina', cls: 'danger', run: (ids) => deleteTunes(ids, again) },
     ],
     emptyMsg: 'Ancora nessun pezzo: aggiungi il primo disco dalla scheda Aggiungi',
@@ -1398,6 +1669,7 @@ function renderCrate(id) {
     swipe: { run: (tid) => (manual ? removeFromCrate(c, [tid], again) : deleteTunes([tid], again)) },
     actions: [
       { id: 'add', label: 'Aggiungi a crate', cls: 'primary', run: (ids) => openAddToCrate(ids, () => { endSel(); again(); }) },
+      { id: 'lyr', label: '⚠ Testi', run: (ids) => safe(() => checkLyrics(ids, () => { endSel(); again(); })) },
       manual
         ? { id: 'del', label: 'Togli dalla crate', cls: 'danger', run: (ids) => removeFromCrate(c, ids, again) }
         : { id: 'del', label: 'Elimina', cls: 'danger', run: (ids) => deleteTunes(ids, again) },
@@ -1460,6 +1732,7 @@ function renderSettings() {
       </div>
       <button class="btn primary big" id="save">Salva e collega</button>
       <button class="btn" id="reload" style="width:100%">Ricarica i dati dal foglio</button>
+      <button class="btn" id="words" style="width:100%">⚠ Parole da segnalare nei testi (${(d.words || []).length})</button>
       <p class="hint">In archivio: ${d.discs.length} dischi, ${d.tunes.length} pezzi, ${d.crates.length} crate.
         I dati restano anche sul telefono, così le crate si consultano senza rete.</p>
     </div>`;
@@ -1472,6 +1745,7 @@ function renderSettings() {
     toast('Collegato al foglio');
     renderSettings();
   }));
+  $('#words').addEventListener('click', () => { location.hash = '#words'; });
   $('#reload').addEventListener('click', () => safe(async () => {
     busy('Carico…');
     setData(await api('all'));
@@ -1481,11 +1755,95 @@ function renderSettings() {
   }));
 }
 
+// ------------------------------------------------------------ parole da segnalare
+
+/** Pagina dell'elenco di parole: aggiungi e togli, prova subito su un testo, poi salva nel foglio. */
+function renderWords() {
+  setTitle('Parole da segnalare');
+  const saved = (state.data.words || []).map((w) => ({ categoria: w.categoria, parola: w.parola }));
+  const draft = state.wordsDraft || saved;
+  const dirty = JSON.stringify(draft) !== JSON.stringify(saved);
+  const v = $('#view');
+  v.innerHTML = `
+    <div class="row" style="margin-bottom:12px">
+      <button class="btn small" id="back">← Impostazioni</button>
+      ${dirty ? '<span class="hint grow" style="color:var(--accent)">Modifiche non salvate</span>' : ''}
+    </div>
+    <p class="hint">Quando aggiungi un disco l'app cerca queste parole nel testo di ogni pezzo e mette un ⚠:
+      è solo un suggerimento, dal ⚠ apri il testo completo e decidi tu.
+      <b>*</b> vuol dire qualsiasi finale (<i>kill*</i> trova kill, killer, killing); spazi e trattini sono uguali.</p>
+    ${WORD_CATS.map((c) => `<section class="wcat" data-c="${c.k}">
+      <h3><span class="dot m-${c.k}"></span>${c.label} <span class="rule">· ${c.rule}</span></h3>
+      <div class="chips">${draft.filter((w) => w.categoria === c.k).map((w) =>
+        `<span class="chip w m-${c.k}">${esc(w.parola)}<button data-del="${esc(w.parola)}" aria-label="Togli ${esc(w.parola)}">✕</button></span>`).join('') || '<span class="hint">nessuna parola</span>'}</div>
+      <form class="row add"><input class="grow" type="text" autocapitalize="none" autocomplete="off" placeholder="Aggiungi a ${c.label.toLowerCase()}…">
+        <button class="btn">Aggiungi</button></form>
+    </section>`).join('')}
+    <h3>Prova su un testo</h3>
+    <textarea id="sample" rows="6" placeholder="Incolla qui un testo: vedi subito cosa viene segnalato con l'elenco qui sopra">${esc(state.lyricSample || '')}</textarea>
+    <div id="preview"></div>
+    <div class="actions">
+      <button class="btn" id="reset">Ripristina quelle di base</button>
+      <button class="btn primary" id="wsave" ${dirty ? '' : 'disabled'}>Salva elenco</button>
+    </div>`;
+  const preview = () => {
+    const txt = $('#sample').value;
+    state.lyricSample = txt;
+    if (!txt.trim()) { $('#preview').innerHTML = ''; return; }
+    const j = judgeLyrics(txt, draft);
+    const res = [
+      ...j.avvisi.map((k) => `<span class="chip m-${k}">⚠ ${k}</span>`),
+      ...(j.conscious ? ['<span class="chip m-conscious">conscious</span>'] : []),
+    ].join('') || '<span class="hint">nessun avviso</span>';
+    const counts = WORD_CATS.map((c) => `${c.label} ${j.by[c.k].n}`).join(' · ');
+    $('#preview').innerHTML = `<div class="lyr-sum"><div class="chips" style="margin:0">${res}</div>
+      <div class="hint" style="margin-top:6px">Parole trovate: ${counts}</div></div>
+      <div class="lyrics">${highlightLyrics(txt, j.matches)}</div>`;
+  };
+  const change = (next, focusCat) => {
+    state.wordsDraft = next;
+    renderWords();
+    if (focusCat) $(`.wcat[data-c="${focusCat}"] input`).focus();
+  };
+  $('#back').addEventListener('click', () => { location.hash = '#settings'; });
+  $('#sample').addEventListener('input', preview);
+  $$('.wcat').forEach((sec) => {
+    const cat = sec.dataset.c;
+    $('form', sec).addEventListener('submit', (e) => {
+      e.preventDefault();
+      const words = $('input', sec).value.split(',').map((w) => w.toLowerCase().replace(/\s+/g, ' ').trim()).filter(Boolean);
+      if (!words.length) return;
+      const bad = words.find((w) => { try { wordRe(w); return false; } catch (err) { return true; } });
+      if (bad) return toast(`“${bad}” non è valida`, true);
+      const have = new Set(draft.filter((w) => w.categoria === cat).map((w) => w.parola));
+      change([...draft, ...words.filter((w) => !have.has(w)).map((parola) => ({ categoria: cat, parola }))], cat);
+    });
+    sec.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-del]');
+      if (b) change(draft.filter((w) => !(w.categoria === cat && w.parola === b.dataset.del)));
+    });
+  });
+  $('#wsave').addEventListener('click', () => safe(async () => {
+    await write('saveWords', { words: draft }, 'Salvo l\'elenco…');
+    state.wordsDraft = null;
+    toast('Elenco salvato');
+    renderWords();
+  }));
+  $('#reset').addEventListener('click', () => safe(async () => {
+    if (!confirm('Rimettere l\'elenco di parole di base? Le parole che hai aggiunto o tolto andranno perse.')) return;
+    await write('saveWords', { reset: true }, 'Ripristino…');
+    state.wordsDraft = null;
+    toast('Elenco di base ripristinato');
+    renderWords();
+  }));
+  preview();
+}
+
 // ------------------------------------------------------------ router
 
 function route() {
   const [view, arg] = (location.hash.slice(1) || (state.cfg.url ? 'scan' : 'settings')).split('/');
-  const tab = view === 'crate' ? 'crates' : view;
+  const tab = view === 'crate' ? 'crates' : view === 'words' ? 'settings' : view;
   const fab = ['tunes', 'crates', 'crate'].includes(view);
   $('#fab').hidden = !fab;
   document.body.classList.toggle('has-fab', fab);
@@ -1496,6 +1854,7 @@ function route() {
   else if (view === 'crates') renderCrates();
   else if (view === 'crate') renderCrate(decodeURIComponent(arg || ''));
   else if (view === 'settings') renderSettings();
+  else if (view === 'words') renderWords();
   else renderScan();
 }
 
