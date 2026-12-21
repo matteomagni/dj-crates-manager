@@ -385,9 +385,14 @@ function flowCrate() {
   return (id && state.data.crates.find((c) => c.crate_id === id)) || null;
 }
 
-/** Apre "Aggiungi disco" dalla pagina di una crate: i pezzi salvati vanno in All Tunes e nella crate. */
-function addDiscToCrate(c) {
-  state.flow = { step: 'search', mode: state.flow.mode || 'barcode', crate: c.crate_id };
+/**
+ * Bottone + flottante: apre "Aggiungi disco". Dalla pagina di una crate i pezzi salvati vanno
+ * in All Tunes e in quella crate; da ogni altra pagina solo in All Tunes.
+ */
+function openAddFromHere() {
+  const [view, arg] = location.hash.slice(1).split('/');
+  const c = view === 'crate' ? state.data.crates.find((x) => x.crate_id === decodeURIComponent(arg || '')) : null;
+  state.flow = { step: 'search', mode: state.flow.mode || 'barcode', crate: c ? c.crate_id : undefined };
   location.hash = '#scan';
 }
 
@@ -1358,10 +1363,7 @@ function renderCrate(id) {
       <span class="hint grow">${manual ? 'Manuale' : 'Dinamica: ' + esc(c.regola)}</span>
       <button class="btn small danger" id="del" aria-label="Elimina crate">Elimina</button>
     </div>
-    <div class="row crate-add">
-      <button class="btn primary grow" id="disc">◉ Aggiungi disco</button>
-      ${manual ? '<button class="btn grow" id="add">+ Da All Tunes</button>' : ''}
-    </div>
+    ${manual ? '<button class="btn crate-add" id="add">+ Scegli pezzi da All Tunes</button>' : ''}
     <button class="btn pl-btn" id="pl"></button>
     <p class="pl-st" id="pl-st" hidden></p>
     <div class="g-filter" id="gf"></div>
@@ -1374,7 +1376,6 @@ function renderCrate(id) {
     location.hash = '#crates';
   }));
   if (manual) $('#add').addEventListener('click', () => openPicker(c));
-  $('#disc').addEventListener('click', () => addDiscToCrate(c));
   const plList = () => filterSort(crateTunes(c), '', false); // la playlist va sempre in BPM crescente
   const st = plStatus(c, plList());
   $('#pl').textContent = st ? '↻ Aggiorna playlist YouTube' : '♫ Crea playlist YouTube';
@@ -1483,6 +1484,9 @@ function renderSettings() {
 function route() {
   const [view, arg] = (location.hash.slice(1) || (state.cfg.url ? 'scan' : 'settings')).split('/');
   const tab = view === 'crate' ? 'crates' : view;
+  const fab = ['tunes', 'crates', 'crate'].includes(view);
+  $('#fab').hidden = !fab;
+  document.body.classList.toggle('has-fab', fab);
   $$('.tabs a').forEach((a) => a.classList.toggle('on', a.dataset.tab === tab));
   window.scrollTo(0, 0);
   endSel(); // cambiando vista la selezione multipla si spegne
@@ -1496,6 +1500,7 @@ function route() {
 function updateNet() { $('#net').hidden = navigator.onLine; }
 
 window.addEventListener('hashchange', route);
+$('#fab').addEventListener('click', openAddFromHere);
 // i campi dei generi passano in minuscolo appena lasci il campo
 document.addEventListener('change', (e) => {
   if (e.target.classList && e.target.classList.contains('g-in')) e.target.value = cleanG(e.target.value);

@@ -671,7 +671,7 @@ const server = http.createServer((req, res) => {
   {
     const tunesN = () => SS.getSheetByName('All Tunes').data.length - 1;
     const scanFrom = async () => {
-      await page.click('#disc');
+      await page.click('#fab');
       await page.waitForFunction(() => location.hash === '#scan');
       await page.waitForSelector('.crate-ctx');
       await page.click('[data-m=barcode]');
@@ -685,9 +685,18 @@ const server = http.createServer((req, res) => {
       await page.fill('#cn', nome);
       if (regola) await page.fill('#cg', regola); else await page.click('[data-t=manuale]');
       await page.click('[data-a=ok]');
-      await page.waitForSelector('#disc');
+      await page.waitForSelector('#fab:not([hidden])');
     };
+    await page.click('[data-tab=tunes]');
+    check(await page.isVisible('#fab'), 'il + flottante c\'è in All Tunes');
+    await page.click('#fab');
+    await page.waitForSelector('#sv');
+    check(!(await page.isVisible('#fab')) && !(await page.isVisible('.crate-ctx')), 'dal + di All Tunes: aggiunta normale, solo in All Tunes (e il + sparisce nella procedura)');
+    await page.click('[data-tab=crates]');
+    await page.waitForSelector('.crates li');
+    check(await page.isVisible('#fab'), 'il + flottante c\'è anche nell\'elenco delle crate');
     await newCrate('Venerdì');
+    await shot('19-crate-fab');
     await scanFrom();
     check((await page.textContent('.crate-ctx')).includes('Venerdì'), 'partendo da una crate, "Aggiungi disco" dice in quale crate finiranno i pezzi');
     await page.locator('.tracks li').nth(0).click();
