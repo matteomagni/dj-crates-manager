@@ -210,3 +210,8 @@ a.btn { text-decoration: none; }
 .crate-ctx { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; padding: 10px 12px;
   background: var(--card); border: 1px solid var(--accent); border-radius: var(--radius); }
 .crate-ctx .hint { margin: 0; font-size: 13px; }
+
+/* suggerimenti mentre scrivi i generi */
+.g-sug { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.g-sug[hidden] { display: none; }
+.g-sug .chip { border: 1px solid var(--line); cursor: pointer; padding: 6px 12px; font-size: 14px; }
