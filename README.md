@@ -6,7 +6,7 @@ I dati stanno in un foglio Google, la web app si installa sul telefono Android.
 ```
 docs/           la web app (pubblicata con GitHub Pages)
 apps-script/    Code.gs, il "backend" da incollare nel foglio Google
-tests/e2e.js    test automatico con Google, Discogs, Deezer e YouTube simulati
+tests/e2e.js    test automatico con Google, Discogs, Deezer, YouTube, testi e Claude simulati
 ```
 
 ## 1. Token Discogs (2 minuti)
@@ -107,6 +107,33 @@ Per includerli entrambi, crea la crate con `disco, italo-disco`.
 L'app prova a prenderli da Deezer (prima per codice a barre, poi per artista + titolo, accettando solo
 titoli che corrispondono). Spesso non ci sono, soprattutto per i vinili: il tap tempo è il metodo affidabile.
 Batti almeno 8 colpi; ÷2 e ×2 correggono se hai battuto a metà o al doppio.
+
+### Testi: avvisi e "conscious"
+Quando scegli i pezzi di un disco, dopo i BPM l'app cerca il testo di ogni pezzo e nella revisione ti dice cosa ha trovato:
+- **riquadro rosso** se il testo è **violento** (armi, omicidi, minacce), **omofobo** (anche in patois: "batty bwoy",
+  "chi chi man", "boom bye bye"…) o **volgare** (parolacce, slackness). Dice anche il perché; **Ignora** toglie l'avviso.
+  Gli avvisi si salvano nella colonna `avvisi` di All Tunes e compaiono in rosso sotto il pezzo nelle liste
+  (la ricerca li trova: cerca "omofobia"). Si correggono dalla scheda del pezzo.
+- **riquadro verde** se il testo parla di giustizia sociale, diritti, uguaglianza, antirazzismo o pace:
+  il pezzo prende in automatico il genere **conscious** (puoi toglierlo dai generi), così puoi farci una crate dinamica.
+  Un pezzo con un avviso di omofobia non è mai conscious.
+- "Testo non trovato online" o "Strumentale" quando non c'è niente da valutare.
+
+I testi vengono da **LRCLIB** (lrclib.net) e, se lì non c'è, da **lyrics.ovh**: entrambi gratuiti e senza chiave.
+Cerca il titolo senza le parentesi (`Love Train (Extended Mix)` → `Love Train`), prima con l'artista completo e poi con il primo.
+Per dub, version e strumentali spesso non trova niente, ed è normale.
+
+**Chi valuta il testo:**
+- di base un **elenco di parole** (inglese, patois, italiano): gratuito, ma è una stima. Per la violenza servono almeno
+  4 parole violente (un pezzo contro la guerra nomina le armi una volta o due), per il volgare almeno 2 parolacce,
+  per l'omofobia ne basta una; conscious vuole almeno 3 temi diversi;
+- se aggiungi la proprietà dello script **`ANTHROPIC_API_KEY`** (una chiave API di Claude, da platform.claude.com),
+  il testo lo legge **Claude**, che capisce il contesto: distingue un pezzo che *condanna* la violenza da uno che la esalta
+  e capisce lo slang. Costa pochi centesimi a disco. I testi vengono mandati ad Anthropic, che per questo modello
+  li conserva fino a 30 giorni. Se Claude non risponde, per quel pezzo si usa l'elenco di parole.
+
+Dopo l'aggiornamento di `Code.gs` la colonna `avvisi` viene aggiunta da sola in fondo ad All Tunes.
+Il controllo vale per i dischi aggiunti da ora in poi: i pezzi già in collezione non vengono ricontrollati.
 
 ### Playlist su YouTube
 In ogni crate, **♫ Crea playlist YouTube**: per ogni pezzo l'app cerca la versione del tuo disco

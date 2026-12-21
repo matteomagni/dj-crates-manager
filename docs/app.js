@@ -121,7 +121,7 @@ function filterSort(list, q, desc) {
   const words = String(q || '').toLowerCase().split(/\s+/).filter(Boolean);
   const out = list.filter((t) => {
     if (!words.length) return true;
-    const hay = [t.titolo, t.artista, t.generi, t.disco, t.posizione, t.in, t.out].join(' ').toLowerCase();
+    const hay = [t.titolo, t.artista, t.generi, t.disco, t.posizione, t.in, t.out, t.avvisi].join(' ').toLowerCase();
     return words.every((w) => hay.includes(w));
   });
   const val = (t) => (fmtBpm(t.bpm) === '' ? null : Number(t.bpm));
@@ -161,7 +161,36 @@ function genreFilter(root, key, getList, onChange) {
 }
 
 function tags(generi) {
-  return splitG(generi).map((g) => `<span class="tag">${esc(g)}</span>`).join('');
+  return splitG(generi).map((g) => `<span class="tag${g === 'conscious' ? ' conscious' : ''}">${esc(g)}</span>`).join('');
+}
+
+/** Avvisi sul testo (violenza, omofobia, volgare): etichette rosse nella riga del pezzo. */
+function warnTags(avvisi) {
+  return splitG(avvisi).map((a) => `<span class="tag warn">⚠ ${esc(a)}</span>`).join('');
+}
+
+/** Riquadro della revisione con l'esito della ricerca del testo. */
+function lyricBox(t) {
+  const r = t.testo;
+  if (!r) return '';
+  if (r.stato === 'non trovato') return '<div class="lyr none">Testo non trovato online</div>';
+  if (r.stato === 'strumentale') return `<div class="lyr none">Strumentale${r.fonte ? ' (' + esc(r.fonte) + ')' : ''}</div>`;
+  const how = [r.fonte ? 'testo da ' + r.fonte : '', r.metodo === 'Claude' ? 'valutato da Claude' : r.metodo ? 'valutato con l\'elenco di parole' : '']
+    .filter(Boolean).join(' · ');
+  const warn = splitG(t.avvisi);
+  const parts = [];
+  if (warn.length) {
+    parts.push(`<div class="lyr warn"><div class="grow"><b>⚠ Testo: ${esc(warn.join(', '))}</b>
+      ${r.motivo ? `<br>${esc(r.motivo)}` : ''}<br><span class="how">${esc(how)}</span></div>
+      <button class="btn small" data-lyr-x>Ignora</button></div>`);
+  } else if (!r.conscious) {
+    parts.push(`<div class="lyr none">Testo controllato: nessun avviso<br><span class="how">${esc(how)}</span></div>`);
+  }
+  if (r.conscious) {
+    const more = r.motivo && !warn.length ? `<br>${esc(r.motivo)}<br><span class="how">${esc(how)}</span>` : '';
+    parts.push(`<div class="lyr ok"><b>✓ Conscious</b>: aggiunto ai generi${more}</div>`);
+  }
+  return parts.join('');
 }
 
 /** Il disco senza l'artista davanti, se ripete quello del pezzo ("Aswad – Chasing…" → "Chasing…"). */
@@ -177,7 +206,7 @@ function tuneRow(t, extra = '') {
   return `<li class="tune" data-id="${esc(t.track_id)}">
     <div class="info">
       <div class="l1"><span class="title">${esc(t.titolo)}</span>${t.artista ? `<span class="artist">${esc(t.artista)}</span>` : ''}</div>
-      <div class="l2">${t.posizione ? `<span class="pos">${esc(t.posizione)}</span>` : ''}${esc(discOf(t))}${tags(t.generi)}</div>
+      <div class="l2">${t.posizione ? `<span class="pos">${esc(t.posizione)}</span>` : ''}${esc(discOf(t))}${tags(t.generi)}${warnTags(t.avvisi)}</div>
       ${t.in || t.out ? `<div class="inout">${t.in ? `<span><b>IN</b> ${esc(t.in)}</span>` : ''}${t.out ? `<span><b>OUT</b> ${esc(t.out)}</span>` : ''}</div>` : ''}
     </div>
     <div class="bpm ${b ? '' : 'none'}">${b || '–'}</div>${extra}</li>`;
@@ -428,7 +457,7 @@ async function goReview() {
   }
   f.review = picked.map((t) => ({
     posizione: t.posizione, titolo: t.titolo, artista: t.artista,
-    generi: withCrateGenre(c, cleanG((rel.stili || []).join(','))), bpm: '', in: '', out: '', fonte: '',
+    generi: withCrateGenre(c, cleanG((rel.stili || []).join(','))), bpm: '', in: '', out: '', fonte: '', avvisi: '', testo: null,
   }));
   busy('Cerco i BPM…');
   try {
@@ -436,6 +465,19 @@ async function goReview() {
     bpms.forEach((b, i) => { if (b) { f.review[i].bpm = b.bpm; f.review[i].fonte = b.fonte; } });
   } catch (e) {
     toast('BPM automatici non disponibili: usa il tap tempo', true);
+  }
+  busy('Cerco i testi…');
+  try {
+    const lyr = await api('lyrics', { tracks: f.review.map((t) => ({ titolo: t.titolo, artista: t.artista })) });
+    (lyr || []).forEach((r, i) => {
+      const t = f.review[i];
+      if (!r || !t) return;
+      t.testo = r;
+      t.avvisi = cleanG((r.avvisi || []).join(','));
+      if (r.conscious) t.generi = cleanG(t.generi + ',conscious');
+    });
+  } catch (e) {
+    toast('Controllo dei testi non disponibile', true);
   }
   busy(false);
   f.step = 'review';
@@ -584,6 +626,8 @@ function renderScanStep() {
             <button class="btn" data-tap>Tap tempo</button></div>
           <div class="src">${t.fonte ? 'BPM da ' + esc(t.fonte) + ': verificalo sul tuo disco' : 'BPM non trovato online: usa il tap tempo'}</div>
           ${inOutFields(t)}
+          <input type="hidden" data-k="avvisi" value="${esc(t.avvisi)}">
+          ${lyricBox(t)}
         </div>`).join('')}</div>
       <button class="btn primary big" id="save" style="margin-top:16px">${(() => {
         const c = flowCrate();
@@ -594,6 +638,11 @@ function renderScanStep() {
       $$('[data-k]', card).forEach((inp) => { t[inp.dataset.k] = inp.value; });
     });
     $('#back').addEventListener('click', () => { sync(); f.step = 'release'; renderScan(); });
+    $$('[data-lyr-x]').forEach((b) => b.addEventListener('click', () => {
+      const card = b.closest('.card');
+      $('[data-k=avvisi]', card).value = '';
+      b.closest('.lyr').hidden = true;
+    }));
     $$('[data-tap]').forEach((b) => b.addEventListener('click', async () => {
       const card = b.closest('.card');
       const inp = $('[data-k=bpm]', card);
@@ -606,7 +655,7 @@ function renderScanStep() {
       const c = flowCrate();
       await write('saveDisc', {
         disc: { ...rel, barcode: f.scanned || rel.barcode },
-        tracks: f.review.map((t) => ({ ...t, generi: cleanG(t.generi), bpm: String(t.bpm).replace(',', '.') })),
+        tracks: f.review.map(({ testo, ...t }) => ({ ...t, generi: cleanG(t.generi), avvisi: cleanG(t.avvisi), bpm: String(t.bpm).replace(',', '.') })),
       });
       const n = f.review.length;
       let msg = `${n === 1 ? 'Pezzo salvato' : n + ' pezzi salvati'} in All Tunes`;
@@ -647,6 +696,7 @@ function openTuneEditor(id) {
     <div class="bpm-in"><input type="text" inputmode="decimal" data-k="bpm" value="${esc(fmtBpm(t.bpm))}">
       <button class="btn" data-a="tap">Tap tempo</button></div>
     ${inOutFields(t)}
+    <label class="f">Avvisi sul testo (es. violenza, omofobia, volgare)</label><input type="text" data-k="avvisi" autocapitalize="none" value="${esc(t.avvisi)}" placeholder="nessuno">
     ${manual.length ? `<label class="f">Crate manuali</label>
       <div class="chips">${manual.map((c) => `<label class="chip"><input type="checkbox" value="${esc(c.crate_id)}" ${mine.has(c.crate_id) ? 'checked' : ''}> ${esc(c.nome)}</label>`).join('')}</div>` : ''}
     <div class="actions">${t.youtube ? `<a class="btn small" href="${esc(t.youtube)}" target="_blank" rel="noopener">YouTube</a>` : ''}
@@ -677,6 +727,7 @@ function openTuneEditor(id) {
       const tune = { track_id: id };
       $$('[data-k]', m.el).forEach((inp) => { tune[inp.dataset.k] = inp.value; });
       tune.generi = cleanG(tune.generi);
+      tune.avvisi = cleanG(tune.avvisi);
       const crate_ids = $$('.chips input:checked', m.el).map((c) => c.value);
       await write('updateTune', { tune, crate_ids });
       m.close(); toast('Salvato'); route();

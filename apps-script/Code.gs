@@ -4,7 +4,7 @@
  * Il foglio Google è il database. Questo script:
  *  - legge e scrive i tab Dischi, All Tunes, Crates, Crate manuali;
  *  - crea un tab per ogni crate, con una formula che si aggiorna da sola;
- *  - fa da intermediario verso Discogs (metadati) e Deezer (BPM),
+ *  - fa da intermediario verso Discogs (metadati), Deezer (BPM), LRCLIB e lyrics.ovh (testi),
  *    così il token Discogs non finisce mai nel codice della web app;
  *  - cerca i video e crea le playlist su YouTube, con il tuo account Google
  *    (serve il servizio avanzato "YouTube Data API v3", vedi README).
@@ -13,6 +13,8 @@
  *  - DISCOGS_TOKEN  il tuo token personale Discogs (da inserire a mano)
  *  - APP_KEY        chiave condivisa con la web app (la genera setup())
  *  - SHEET_ID       id del foglio (lo salva setup())
+ *  - ANTHROPIC_API_KEY  facoltativa: se c'è, i testi dei pezzi li valuta Claude
+ *                   invece dell'elenco di parole (vedi README, "Testi")
  */
 
 var SHEETS = {
@@ -24,7 +26,7 @@ var SHEETS = {
   tunes: {
     name: 'All Tunes',
     // nuove colonne sempre in fondo: il BPM deve restare in G (7ª colonna) per le formule delle crate
-    headers: ['track_id', 'disc_id', 'posizione', 'titolo', 'artista', 'generi', 'bpm', 'disco', 'aggiunto', 'in', 'out', 'youtube'],
+    headers: ['track_id', 'disc_id', 'posizione', 'titolo', 'artista', 'generi', 'bpm', 'disco', 'aggiunto', 'in', 'out', 'youtube', 'avvisi'],
   },
   crates: {
     name: 'Crates',
@@ -36,7 +38,7 @@ var SHEETS = {
   },
 };
 
-var EDITABLE = ['titolo', 'artista', 'generi', 'in', 'out'];
+var EDITABLE = ['titolo', 'artista', 'generi', 'in', 'out', 'avvisi'];
 
 // ---------------------------------------------------------------- setup
 
@@ -95,6 +97,7 @@ var ACTIONS = {
   search: search_,
   release: release_,
   bpm: bpm_,
+  lyrics: lyrics_,
   saveDisc: function (req) { return withLock_(function () { return saveDisc_(req); }); },
   updateTune: function (req) { return withLock_(function () { return updateTune_(req); }); },
   deleteTune: function (req) { return withLock_(function () { return deleteTune_(req); }); },
@@ -161,6 +164,7 @@ function saveDisc_(req) {
       bpm: num_(t.bpm),
       in: String(t.in || ''),
       out: String(t.out || ''),
+      avvisi: cleanGenres_(t.avvisi),
       disco: (d.artista || '') + ' – ' + (d.titolo || ''),
       aggiunto: today_(),
     });
@@ -178,7 +182,7 @@ function updateTune_(req) {
   var vals = SHEETS.tunes.headers.map(function (h) {
     if (h === 'bpm') return num_(t.bpm);
     if (h === 'youtube' && renamed) return '';
-    if (h === 'generi') return cleanGenres_(t.generi);
+    if (h === 'generi' || h === 'avvisi') return cleanGenres_(t[h]);
     if (EDITABLE.indexOf(h) >= 0) return String(t[h] == null ? '' : t[h]);
     return row[h];
   });
@@ -442,6 +446,211 @@ function sameTitle_(a, b) {
   };
   var x = n(a), y = n(b);
   return !!x && !!y && (x === y || x.indexOf(y) === 0 || y.indexOf(x) === 0);
+}
+
+// ---------------------------------------------------------------- Testi (LRCLIB, lyrics.ovh, Claude)
+// Per ogni pezzo scelto cerca il testo e lo valuta: avvisi per violenza, omofobia e volgarità,
+// e "conscious" se parla di giustizia sociale, diritti o pace.
+// Con la proprietà ANTHROPIC_API_KEY la valutazione la fa Claude; senza, un elenco di parole
+// (inglese, patois giamaicano, italiano), meno preciso ma gratuito.
+
+var LYRICS_UA_ = 'DJCratesManager/0.1';
+
+/** Toglie dal titolo le parti che non sono nel testo: "(Extended Mix)", "[Dub]", "- Radio Edit". */
+function lyricTitle_(s) {
+  return String(s || '').replace(/\(.*?\)|\[.*?\]/g, '').replace(/\s[-–]\s.*$/, '').replace(/\s+/g, ' ').trim();
+}
+
+/** "Sunshine Band & The Groove", "X feat. Y" → prima il nome completo, poi il solo primo artista. */
+function lyricArtists_(s) {
+  var full = String(s || '').replace(/\s+/g, ' ').trim();
+  var first = full.split(/\s+(?:&|and|feat\.?|ft\.?|featuring|vs\.?|x)\s+|,\s*/i)[0].trim();
+  return first && first !== full ? [full, first] : [full];
+}
+
+function getJson_(url, headers) {
+  try {
+    var r = UrlFetchApp.fetch(url, { muteHttpExceptions: true, headers: headers || {} });
+    if (r.getResponseCode() !== 200) return null;
+    return JSON.parse(r.getContentText());
+  } catch (e) {
+    return null; // sito irraggiungibile: il pezzo resta senza testo
+  }
+}
+
+/** Il testo di un pezzo: { testo, fonte } oppure { strumentale: true } oppure null. */
+function findLyrics_(t) {
+  var title = lyricTitle_(t.titolo);
+  if (!title) return null;
+  var arts = lyricArtists_(t.artista);
+  for (var i = 0; i < arts.length; i++) {
+    var j = getJson_('https://lrclib.net/api/search?' + qs_({ track_name: title, artist_name: arts[i] }),
+                     { 'User-Agent': LYRICS_UA_ });
+    var hit = (j || []).filter(function (x) { return sameTitle_(x.trackName, title); })[0];
+    if (hit && hit.instrumental) return { strumentale: true, fonte: 'LRCLIB' };
+    if (hit && hit.plainLyrics) return { testo: String(hit.plainLyrics), fonte: 'LRCLIB' };
+  }
+  for (var k = 0; k < arts.length; k++) {
+    var o = getJson_('https://api.lyrics.ovh/v1/' + encodeURIComponent(arts[k]) + '/' + encodeURIComponent(title));
+    if (o && o.lyrics && String(o.lyrics).trim()) return { testo: String(o.lyrics), fonte: 'lyrics.ovh' };
+  }
+  return null;
+}
+
+/**
+ * Per ogni pezzo: { stato: 'trovato'|'strumentale'|'non trovato', fonte, avvisi: [...],
+ * conscious: bool, motivo, metodo: 'Claude'|'parole' }.
+ */
+function lyrics_(req) {
+  var tracks = (req.tracks || []).slice(0, 30);
+  var found = tracks.map(findLyrics_);
+  var res = found.map(function (f) {
+    if (!f) return { stato: 'non trovato', avvisi: [], conscious: false };
+    if (f.strumentale) return { stato: 'strumentale', fonte: f.fonte, avvisi: [], conscious: false };
+    return { stato: 'trovato', fonte: f.fonte };
+  });
+  var ai = prop_('ANTHROPIC_API_KEY') ? claudeJudge_(tracks, found) : [];
+  res.forEach(function (r, i) {
+    if (r.stato !== 'trovato') return;
+    var v = ai[i] || keywordJudge_(found[i].testo);
+    r.avvisi = v.avvisi;
+    r.conscious = v.conscious;
+    r.motivo = v.motivo;
+    r.metodo = v.metodo;
+  });
+  return res;
+}
+
+// --- valutazione con l'elenco di parole
+
+var LYRIC_WORDS_ = {
+  // basta una parola: insulti e incitamenti contro gay e lesbiche (anche in patois)
+  omofobia: [
+    /\bbatty\s*-?\s*(?:bwoy|boy|man|men|hole)s?\b/g, /\bbattyman\b/g, /\bchi\s*-?\s*chi\s*(?:man|men|bwoy)\b/g,
+    /\bboom\s*bye\s*bye\b/g, /\bfagg?ots?\b/g, /\bfags?\b/g, /\bsodomites?\b/g, /\bdykes?\b/g,
+    /\bbun\s+(?:a\s+)?(?:fire\s+)?(?:pon\s+)?(?:di\s+|de\s+|the\s+)?(?:batty|chi\s*chi|gay)/g,
+    /\bfroci[oe]?\b/g, /\bfinocchi?\b/g, /\bricchion[ei]\b/g, /\bculatton[ei]\b/g,
+  ],
+  // servono almeno 4 occorrenze: un pezzo contro la guerra nomina le armi una volta o due
+  violenza: [
+    /\bkill(?:s|ed|in'?|ing)?\b/g, /\bmurd(?:er|a)(?:s|ed|er|in'?|ing)?\b/g, /\bshoot(?:s|in'?|ing)?\b/g,
+    /\bgun(?:s|shot|man|men)?\b/g, /\bbullets?\b/g, /\bglocks?\b/g, /\b(?:auto)?matics?\b/g, /\brifles?\b/g,
+    /\bak-?47\b/g, /\bm-?16\b/g, /\bstab(?:s|bed|bing)?\b/g, /\bmachete\b/g, /\bduppy\b/g,
+    /\bbody\s*bags?\b/g, /\bblood\s*(?:a\s+)?run\b/g, /\buccid\w*\b/g, /\bammazz\w*\b/g, /\bspar(?:are|o|a|ano)\b/g,
+    /\bpistol[ae]?\b/g,
+  ],
+  // servono almeno 2 occorrenze
+  volgare: [
+    /\bfuck\w*\b/g, /\bshit\w*\b/g, /\bpussy\b/g, /\bbitch\w*\b/g, /\bcunts?\b/g, /\bcocks?\b/g, /\bdicks?\b/g,
+    /\bpum\s*-?\s*pum\b/g, /\bpunani\b/g, /\b(?:blood|bumbo|bombo|rass|pussy)\s*-?\s*cl(?:aa|a)t\b/g,
+    /\bcazz\w*\b/g, /\bfica\b/g, /\bfiga\b/g, /\btroi[ae]\b/g, /\bputtan\w*\b/g, /\bvaffanculo\b/g, /\bstronz\w*\b/g,
+    /\bmerd[ae]\b/g,
+  ],
+  // conta le parole diverse: ne servono almeno 3
+  conscious: [
+    /\bjustice\b/g, /\binjustice\b/g, /\bequal\s+rights\b/g, /\bhuman\s+rights\b/g, /\bfreedom\b/g, /\bliberat\w*\b/g,
+    /\boppress\w*\b/g, /\bdowntrodden\b/g, /\bbabylon\b/g, /\bshitstem\b/g, /\bpoverty\b/g, /\bsufferers?\b/g,
+    /\bunity\b/g, /\brevolution\w*\b/g, /\bstruggle\b/g, /\bapartheid\b/g, /\bracis\w*\b/g, /\bslave(?:ry|s)?\b/g,
+    /\bpeace\b/g, /\bwar\b/g, /\bstand\s+up\b/g, /\bone\s+love\b/g, /\brights\b/g, /\bequality\b/g, /\bghetto\s+youths?\b/g,
+    /\bgiustizia\b/g, /\blibert[aà](?![a-z])/g, /\buguaglianza\b/g, /\brazzism\w*\b/g, /\boppression\w*\b/g, /\bpovert[aà](?![a-z])/g,
+    /\bpace\b/g, /\bdiritti\b/g,
+  ],
+};
+
+function keywordJudge_(text) {
+  var s = String(text || '').toLowerCase().replace(/[’`]/g, "'");
+  var hits = {};
+  Object.keys(LYRIC_WORDS_).forEach(function (k) {
+    var words = [], n = 0, kinds = 0;
+    LYRIC_WORDS_[k].forEach(function (re) {
+      var m = s.match(re);
+      if (!m) return;
+      kinds++;
+      n += m.length;
+      if (words.length < 3 && words.indexOf(m[0]) < 0) words.push(m[0]);
+    });
+    hits[k] = { n: n, kinds: kinds, words: words };
+  });
+  var avvisi = [], why = [];
+  if (hits.omofobia.n >= 1) { avvisi.push('omofobia'); why.push('“' + hits.omofobia.words.join('”, “') + '”'); }
+  if (hits.violenza.n >= 4) { avvisi.push('violenza'); why.push(hits.violenza.n + ' parole violente (“' + hits.violenza.words.join('”, “') + '”…)'); }
+  if (hits.volgare.n >= 2) { avvisi.push('volgare'); why.push(hits.volgare.n + ' parolacce'); }
+  var conscious = !hits.omofobia.n && hits.conscious.kinds >= 3 && hits.conscious.n > hits.violenza.n;
+  if (conscious) why.push('parla di ' + hits.conscious.words.join(', '));
+  return { avvisi: avvisi, conscious: conscious, motivo: why.join('; '), metodo: 'parole' };
+}
+
+// --- valutazione con Claude (se c'è ANTHROPIC_API_KEY)
+
+var CLAUDE_PROMPT_ = [
+  'You review song lyrics for a DJ who plays reggae, dancehall, soul and disco and wants to know',
+  'what a track says before playing it. Read the lyrics (they may be in English, Jamaican patois,',
+  'Italian or other languages; patois slang counts) and answer with these fields:',
+  '- violenza: true if the lyrics glorify, threaten or incite violence (gun talk, murder, revenge).',
+  '  A song that condemns violence or describes it to denounce it is NOT violenza.',
+  '- omofobia: true if the lyrics insult, threaten or incite hatred against gay, lesbian or trans people',
+  '  (e.g. "batty bwoy", "chi chi man", "boom bye bye", calls to burn or kill them).',
+  '- volgare: true if the lyrics are sexually explicit or full of swear words (slackness counts).',
+  '- conscious: true if the main message is social justice, rights, equality, anti-racism, anti-poverty,',
+  '  resistance to oppression ("Babylon system"), unity or peace. Never true when omofobia is true.',
+  '- motivo: one short sentence in Italian explaining the verdict, quoting at most a few words.',
+  'Judge only what the lyrics say. If the lyrics are unrelated to the given title, set every flag to false',
+  'and say so in motivo.',
+].join('\n');
+
+var CLAUDE_SCHEMA_ = {
+  type: 'object',
+  properties: {
+    violenza: { type: 'boolean' }, omofobia: { type: 'boolean' }, volgare: { type: 'boolean' },
+    conscious: { type: 'boolean' }, motivo: { type: 'string' },
+  },
+  required: ['violenza', 'omofobia', 'volgare', 'conscious', 'motivo'],
+  additionalProperties: false,
+};
+
+/** Una richiesta per pezzo, tutte in parallelo. Se una non va a buon fine quel pezzo usa l'elenco di parole. */
+function claudeJudge_(tracks, found) {
+  var idx = [], reqs = [];
+  found.forEach(function (f, i) {
+    if (!f || !f.testo) return;
+    idx.push(i);
+    reqs.push({
+      url: 'https://api.anthropic.com/v1/messages',
+      method: 'post',
+      contentType: 'application/json',
+      muteHttpExceptions: true,
+      headers: {
+        'x-api-key': prop_('ANTHROPIC_API_KEY'),
+        'anthropic-version': '2026-10-21',
+        'anthropic-beta': 'server-side-fallback-2026-07-01',
+      },
+      payload: JSON.stringify({
+        model: 'claude-opus-5-6',
+        max_tokens: 4000,
+        output_config: { effort: 'low', format: { type: 'json_schema', schema: CLAUDE_SCHEMA_ } },
+        fallbacks: 'default',
+        system: CLAUDE_PROMPT_,
+        messages: [{ role: 'user', content:
+          'Title: ' + tracks[i].titolo + '\nArtist: ' + tracks[i].artista + '\n\n<lyrics>\n' + f.testo + '\n</lyrics>' }],
+      }),
+    });
+  });
+  var out = [];
+  if (!reqs.length) return out;
+  var resps;
+  try { resps = UrlFetchApp.fetchAll(reqs); } catch (e) { return out; }
+  resps.forEach(function (r, k) {
+    try {
+      if (r.getResponseCode() !== 200) return;
+      var j = JSON.parse(r.getContentText());
+      if (j.stop_reason !== 'end_turn') return; // refusal, max_tokens, schema non rispettato
+      var txt = (j.content || []).filter(function (b) { return b.type === 'text'; }).map(function (b) { return b.text; }).join('');
+      var v = JSON.parse(txt);
+      var avvisi = ['violenza', 'omofobia', 'volgare'].filter(function (x) { return v[x] === true; });
+      out[idx[k]] = { avvisi: avvisi, conscious: v.conscious === true && !v.omofobia, motivo: String(v.motivo || ''), metodo: 'Claude' };
+    } catch (e) { /* risposta non valida: resta l'elenco di parole */ }
+  });
+  return out;
 }
 
 // ---------------------------------------------------------------- YouTube
