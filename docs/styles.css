@@ -180,7 +180,6 @@ button.chip { border: 1px solid var(--line); cursor: pointer; padding: 4px 10px;
 .toast.err { border-color: var(--danger); }
 
 /* playlist YouTube */
-.pl-btn { width: 100%; margin-bottom: 10px; }
 .pl-rows { list-style: none; padding: 0; margin: 0 0 8px; }
 .pl-rows li { padding: 8px 0; border-bottom: 1px solid var(--line); }
 .pl-rows li.warn { border-left: 3px solid #e8c547; padding-left: 8px; }
@@ -204,7 +203,9 @@ a.btn { text-decoration: none; }
 .chip.gf.clear { background: none; color: var(--muted); }
 
 /* aggiungere dischi partendo da una crate */
-.crate-add { width: 100%; margin-bottom: 10px; }
+/* "Scegli pezzi" e "playlist" sulla stessa riga per recuperare spazio */
+.crate-acts { display: flex; gap: 8px; margin-bottom: 10px; }
+.crate-acts .btn { flex: 1 1 0; min-width: 0; width: auto; margin: 0; padding: 0 10px; text-align: center; }
 
 /* + flottante: aggiunge un disco (dentro una crate, anche nella crate) */
 .fab { position: fixed; right: 16px; bottom: calc(84px + env(safe-area-inset-bottom)); z-index: 6;
