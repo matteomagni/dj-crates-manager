@@ -111,8 +111,8 @@ Batti almeno 8 colpi; ÷2 e ×2 correggono se hai battuto a metà o al doppio.
 ### Testi: avvisi e "conscious"
 Quando scegli i pezzi di un disco, dopo i BPM l'app cerca il testo di ogni pezzo e lo confronta con un **elenco di parole**:
 - **⚠ Possibile: omofobia / violenza / volgare** sotto la scheda del pezzo. È un *suggerimento*: tocca **Leggi il testo**
-  per aprire il testo completo con le parole trovate evidenziate (rosso omofobia, arancio violenza, giallo volgare,
-  verde conscious) e decidi tu. **Ignora** toglie l'avviso; dal testo puoi anche rimetterlo.
+  per vedere le righe con le parole trovate, evidenziate (rosso omofobia, arancio violenza, giallo volgare,
+  verde conscious); **Apri il testo completo** mostra tutto il testo. Poi decidi tu: **Ignora** toglie l'avviso; dal testo puoi anche rimetterlo.
   Gli avvisi si salvano nella colonna `avvisi` di All Tunes e compaiono in rosso sotto il pezzo nelle liste
   (la ricerca li trova: cerca "omofobia"). Si correggono dalla scheda del pezzo.
 - etichetta verde **conscious** in cima alla scheda se il testo parla di giustizia sociale, diritti, uguaglianza, antirazzismo o pace:

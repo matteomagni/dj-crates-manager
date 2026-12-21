@@ -339,7 +339,11 @@ const server = http.createServer((req, res) => {
   check(w.includes('Possibile: omofobia, violenza, volgare') && w.includes('Leggi il testo'), `B2: ⚠ suggerito dal testo di lyrics.ovh (LRCLIB aveva un titolo diverso): ${w.replace(/\s+/g, ' ').trim()}`);
   await page.click('.card[data-i="1"] [data-lyr-open]');
   await page.waitForSelector('.lyrics-modal .lyrics');
-  const marks = await page.$$eval('.lyrics-modal .lyrics mark', (e) => e.map((x) => x.className + ':' + x.textContent));
+  check(await page.isHidden('.lyrics-modal .lyrics.full') && (await page.textContent('.lyrics-modal .lyrics.excerpt')).split('\n').length === 3, 'si vedono solo le righe segnalate');
+  await shot('24-testo-righe');
+  await page.click('.lyrics-modal [data-x=full]');
+  check(await page.isVisible('.lyrics-modal .lyrics.full') && await page.isHidden('.lyrics-modal .lyrics.excerpt'), '"Apri il testo completo" mostra tutto il testo');
+  const marks = await page.$$eval('.lyrics-modal .lyrics.full mark', (e) => e.map((x) => x.className + ':' + x.textContent));
   check(marks[0] === 'm-omofobia:Boom bye bye' && marks[1] === 'm-omofobia:batty bwoy' && marks.includes('m-violenza:Shoot') && marks.includes('m-volgare:fuck'), `testo completo con le parole evidenziate per categoria: ${marks.join(' ')}`);
   const lm = await page.textContent('.lyrics-modal');
   check(lm.includes('testo da lyrics.ovh') && lm.includes('suggerimento') && lm.includes('Boom bye bye'), 'il testo dice da dove viene e che il ⚠ è un suggerimento');
@@ -373,7 +377,7 @@ const server = http.createServer((req, res) => {
     await page.locator('.tune', { hasText: 'Slow Jam' }).locator('.info').click();
     await page.fill('.modal [data-k=avvisi]', '');
     await page.click('.modal [data-a=lyrics]');
-    await page.waitForSelector('.lyrics-modal .lyrics');
+    await page.waitForSelector('.lyrics-modal .lyrics.excerpt');
     await page.click('.lyrics-modal [data-x="0"]'); // Usa questi avvisi
     check(await page.inputValue('.modal [data-k=avvisi]') === 'omofobia, violenza, volgare', 'dalla scheda di un pezzo salvato: testo completo e "Usa questi avvisi"');
     await page.fill('.modal [data-k=avvisi]', 'omofobia');
@@ -672,7 +676,7 @@ const server = http.createServer((req, res) => {
   check(await page.locator('.modal .lchk input:checked').count() === 1 && (await page.textContent('.modal [data-a=ok]')) === 'Applica (1)', 'spuntati solo i pezzi da aggiornare');
   await shot('26-controllo-testi');
   await page.locator('.modal .lchk li', { hasText: 'Slow Jam' }).locator('[data-read]').click();
-  await page.waitForSelector('.lyrics-modal .lyrics mark');
+  await page.waitForSelector('.lyrics-modal .lyrics.excerpt mark');
   check(true, '"Leggi" apre il testo completo del pezzo');
   await page.click('.lyrics-modal [data-x=close]');
   await page.click('.modal [data-a=ok]');

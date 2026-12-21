@@ -269,3 +269,6 @@ textarea { width: 100%; background: var(--card); color: var(--text); border: 1px
 .lchk .grow { flex: 1; min-width: 0; }
 .lchk .t { font-weight: 600; font-size: 14px; }
 .lchk .m { margin-top: 4px; font-size: 12px; display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+.lyrics[hidden], .lyrics-modal h3[hidden] { display: none; }
+.lyrics .gap { color: var(--muted); }
+.lyrics.full { max-height: 60vh; }

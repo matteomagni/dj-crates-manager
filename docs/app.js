@@ -236,6 +236,23 @@ function highlightLyrics(text, matches) {
   return html + esc(s.slice(i));
 }
 
+/** Solo le righe con parole segnalate (al massimo 8), evidenziate; "…" dove ci sono righe saltate. */
+function lyricExcerpt(text, matches) {
+  const s = String(text || '').replace(/[’`]/g, "'");
+  const lines = [];
+  let pos = 0;
+  s.split('\n').forEach((l) => { lines.push({ start: pos, end: pos + l.length }); pos += l.length + 1; });
+  const hit = lines.filter((l) => matches.some((m) => m.start >= l.start && m.start < l.end)).slice(0, 8);
+  let prev = -1;
+  return hit.map((l) => {
+    const i = lines.indexOf(l);
+    const gap = prev >= 0 && i > prev + 1 ? '<span class="gap">…</span>\n' : '';
+    prev = i;
+    const ms = matches.filter((m) => m.start >= l.start && m.end <= l.end).map((m) => ({ ...m, start: m.start - l.start, end: m.end - l.start }));
+    return gap + highlightLyrics(s.slice(l.start, l.end), ms);
+  }).join('\n');
+}
+
 /** Esito del testo per la revisione: il ⚠ è un suggerimento e apre il testo completo. */
 function lyricBox(t) {
   const r = t.lyr;
@@ -271,14 +288,25 @@ function openLyrics(t, r, actions = []) {
     <p class="hint">${esc(t.artista)}${r.fonte ? ' · testo da ' + esc(r.fonte) : ''}</p>
     <div class="lyr-sum ${j.avvisi.length ? 'warn' : ''}">${sugg}</div>
     ${cnt ? `<div class="chips">${cnt}</div>` : ''}
-    <div class="lyrics">${highlightLyrics(r.testo, j.matches)}</div>
-    <button class="btn small" data-x="words" style="margin-top:10px">Modifica l'elenco di parole</button>
+    ${j.matches.length ? `<h3>Righe segnalate</h3><div class="lyrics excerpt">${lyricExcerpt(r.testo, j.matches)}</div>` : ''}
+    <div class="lyrics full" hidden>${highlightLyrics(r.testo, j.matches)}</div>
+    <div class="row" style="margin-top:10px">
+      <button class="btn grow" data-x="full">Apri il testo completo</button>
+      <button class="btn small" data-x="words">Modifica parole</button>
+    </div>
     <div class="actions">${actions.map((a, i) => `<button class="btn ${a.primary ? 'primary' : ''}" data-x="${i}">${esc(a.label)}</button>`).join('')}
       <button class="btn" data-x="close">Chiudi</button></div>`, 'lyrics-modal');
   m.el.addEventListener('click', (e) => {
     const x = e.target.closest('[data-x]')?.dataset.x;
     if (!x) return;
     if (x === 'close') return m.close();
+    if (x === 'full') {
+      const full = $('.lyrics.full', m.el), ex = $('.lyrics.excerpt', m.el);
+      full.hidden = !full.hidden;
+      if (ex) { ex.hidden = !full.hidden; ex.previousElementSibling.hidden = !full.hidden; }
+      e.target.closest('[data-x]').textContent = full.hidden ? 'Apri il testo completo' : (ex ? 'Solo le righe segnalate' : 'Chiudi il testo completo');
+      return;
+    }
     if (x === 'words') { $$('.modal').forEach((el) => el.remove()); location.hash = '#words'; return; }
     m.close();
     actions[Number(x)].fn(j);
