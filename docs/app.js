@@ -1363,8 +1363,10 @@ function renderCrate(id) {
       <span class="hint grow">${manual ? 'Manuale' : 'Dinamica: ' + esc(c.regola)}</span>
       <button class="btn small danger" id="del" aria-label="Elimina crate">Elimina</button>
     </div>
-    ${manual ? '<button class="btn crate-add" id="add">+ Scegli pezzi da All Tunes</button>' : ''}
-    <button class="btn pl-btn" id="pl"></button>
+    <div class="crate-acts">
+      ${manual ? '<button class="btn crate-add" id="add" title="Scegli pezzi da All Tunes">+ Scegli pezzi</button>' : ''}
+      <button class="btn pl-btn" id="pl" title="Playlist YouTube"></button>
+    </div>
     <p class="pl-st" id="pl-st" hidden></p>
     <div class="g-filter" id="gf"></div>
     <div id="list"></div>`;
@@ -1378,7 +1380,7 @@ function renderCrate(id) {
   if (manual) $('#add').addEventListener('click', () => openPicker(c));
   const plList = () => filterSort(crateTunes(c), '', false); // la playlist va sempre in BPM crescente
   const st = plStatus(c, plList());
-  $('#pl').textContent = st ? '↻ Aggiorna playlist YouTube' : '♫ Crea playlist YouTube';
+  $('#pl').textContent = st ? '↻ Aggiorna playlist' : '♫ Crea playlist';
   $('#pl').classList.toggle('stale', !!st && !st.ok);
   if (st) {
     const todo = [st.ok ? '✓ sincronizzata' : '', st.added && `${st.added} da aggiungere`, st.removed && `${st.removed} da togliere`,
