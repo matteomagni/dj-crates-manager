@@ -649,6 +649,70 @@ const server = http.createServer((req, res) => {
     check(tunesN() === 0 && lastDialogs.slice(-1)[0].includes('Eliminare 2 pezzi'), 'selezione multipla → Elimina: pezzi eliminati da All Tunes');
   }
 
+  console.log('Aggiungi disco partendo da una crate');
+  {
+    const tunesN = () => SS.getSheetByName('All Tunes').data.length - 1;
+    const scanFrom = async () => {
+      await page.click('#disc');
+      await page.waitForFunction(() => location.hash === '#scan');
+      await page.waitForSelector('.crate-ctx');
+      await page.click('[data-m=barcode]');
+      await page.fill('#sv', '5099749442726');
+      await page.click('#sf button');
+      await page.waitForSelector('.tracks');
+    };
+    const newCrate = async (nome, regola) => {
+      await page.click('[data-tab=crates]');
+      await page.click('#new');
+      await page.fill('#cn', nome);
+      if (regola) await page.fill('#cg', regola); else await page.click('[data-t=manuale]');
+      await page.click('[data-a=ok]');
+      await page.waitForSelector('#disc');
+    };
+    await newCrate('Venerdì');
+    await scanFrom();
+    check((await page.textContent('.crate-ctx')).includes('Venerdì'), 'partendo da una crate, "Aggiungi disco" dice in quale crate finiranno i pezzi');
+    await page.locator('.tracks li').nth(0).click();
+    await page.locator('.tracks li').nth(1).click();
+    await page.click('#next');
+    await page.waitForSelector('.review');
+    check((await page.textContent('#save')) === 'Salva in All Tunes e in “Venerdì” (2)', 'il bottone dice che salva anche nella crate');
+    await shot('18-disco-da-crate');
+    await page.click('#save');
+    await page.waitForFunction(() => location.hash.startsWith('#crate/'));
+    await page.waitForSelector('#list .tune');
+    check(tunesN() === 2 && JSON.stringify(crateOf('Venerdì')) === '["Love Train (Extended Mix)","Night Fever Dub"]', 'pezzi salvati in All Tunes e nella crate manuale, poi si torna alla crate');
+    check(await page.locator('#list .tune').count() === 2, 'la crate mostra i pezzi appena aggiunti');
+
+    await newCrate('Domenica');
+    await scanFrom();
+    const b0 = await page.textContent('.tracks li:nth-child(1) .badge');
+    check(b0.includes('va solo nella crate') && !(await page.isDisabled('.tracks li:nth-child(1) input')), 'un pezzo già in All Tunes si può mettere nella crate da cui si è partiti');
+    await page.locator('.tracks li').nth(0).click();
+    await page.click('#next');
+    await page.waitForFunction(() => location.hash.startsWith('#crate/'));
+    await page.waitForSelector('#list .tune');
+    check(tunesN() === 2 && JSON.stringify(crateOf('Domenica')) === '["Love Train (Extended Mix)"]', 'solo pezzi già in All Tunes: vanno nella crate senza rifare la scheda, nessun doppione');
+    await page.click('[data-tab=crates]');
+    await page.locator('.crates li', { hasText: 'Venerdì' }).click();
+    await scanFrom();
+    check((await page.textContent('.tracks li:nth-child(1) .badge')).includes('già in questa crate') && await page.isDisabled('.tracks li:nth-child(1) input'), 'un pezzo già nella crate non si può scegliere');
+    await page.click('#ctx-x');
+    check(!(await page.isVisible('.crate-ctx')) && (await page.textContent('.tracks li:nth-child(1) .badge')).includes('già in All Tunes') && await page.isDisabled('.tracks li:nth-child(1) input'), '✕ toglie la crate: si torna all\'aggiunta normale');
+
+    await newCrate('House', 'house');
+    await scanFrom();
+    check((await page.textContent('.crate-ctx')).includes('house'), 'crate dinamica: avvisa che aggiunge il genere della crate');
+    await page.locator('.tracks li').nth(3).click();
+    await page.click('#next');
+    await page.waitForSelector('.review');
+    check((await page.inputValue('.card[data-i="0"] [data-k=generi]')) === 'disco, funk, house', 'crate dinamica: il genere della crate è già nei generi del pezzo');
+    await page.click('#save');
+    await page.waitForFunction(() => location.hash.startsWith('#crate/'));
+    await page.waitForSelector('#list .tune');
+    check(tunesN() === 3 && (await page.textContent('#list .tune .title')) === 'Slow Jam', 'pezzo salvato in All Tunes e presente nella crate dinamica');
+  }
+
   check(errors.length === 0, 'nessun errore JavaScript' + (errors.length ? ': ' + errors.join(' | ') : ''));
   check(!fetchLog.some((u) => u.includes('/track/999')), 'Deezer: un risultato di ricerca con titolo diverso non viene usato');
   console.log('Tab del foglio:', book.sheets.map((s) => s.name).join(', '));

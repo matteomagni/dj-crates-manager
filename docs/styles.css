@@ -205,6 +205,12 @@ a.btn { text-decoration: none; }
 .chip.gf.on { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 600; }
 .chip.gf.clear { background: none; color: var(--muted); }
 
+/* aggiungere dischi partendo da una crate */
+.crate-add { margin-bottom: 10px; }
+.crate-ctx { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; padding: 10px 12px;
+  background: var(--card); border: 1px solid var(--accent); border-radius: var(--radius); }
+.crate-ctx .hint { margin: 0; font-size: 13px; }
+
 /* suggerimenti mentre scrivi i generi */
 .g-sug { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
 .g-sug[hidden] { display: none; }
