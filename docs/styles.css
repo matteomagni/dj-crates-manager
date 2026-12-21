@@ -204,3 +204,8 @@ a.btn { text-decoration: none; }
 .chip.gf { flex: none; border: 1px solid var(--line); padding: 5px 12px; font-size: 13px; cursor: pointer; }
 .chip.gf.on { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 600; }
 .chip.gf.clear { background: none; color: var(--muted); }
+
+/* suggerimenti mentre scrivi i generi */
+.g-sug { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.g-sug[hidden] { display: none; }
+.g-sug .chip { border: 1px solid var(--line); cursor: pointer; padding: 6px 12px; font-size: 14px; }
