@@ -186,10 +186,6 @@ function lyricBox(t) {
   } else if (!r.conscious) {
     parts.push(`<div class="lyr none">Testo controllato: nessun avviso<br><span class="how">${esc(how)}</span></div>`);
   }
-  if (r.conscious) {
-    const more = r.motivo && !warn.length ? `<br>${esc(r.motivo)}<br><span class="how">${esc(how)}</span>` : '';
-    parts.push(`<div class="lyr ok"><b>✓ Conscious</b>: aggiunto ai generi${more}</div>`);
-  }
   return parts.join('');
 }
 
@@ -617,7 +613,7 @@ function renderScanStep() {
       </div>
       <div class="review">${f.review.map((t, i) => `
         <div class="card" data-i="${i}">
-          <div class="pos">${esc(t.posizione)}</div>
+          <div class="pos">${esc(t.posizione)}${t.testo && t.testo.conscious ? '<span class="tag conscious" title="conscious: aggiunto ai generi">conscious</span>' : ''}</div>
           <label class="f">Titolo</label><input type="text" data-k="titolo" value="${esc(t.titolo)}">
           <label class="f">Artista</label><input type="text" data-k="artista" value="${esc(t.artista)}">
           <label class="f">Generi (separati da virgola)</label><input type="text" data-k="generi" autocapitalize="none" class="g-in" value="${esc(t.generi)}">

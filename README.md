@@ -114,7 +114,7 @@ Quando scegli i pezzi di un disco, dopo i BPM l'app cerca il testo di ogni pezzo
   "chi chi man", "boom bye bye"…) o **volgare** (parolacce, slackness). Dice anche il perché; **Ignora** toglie l'avviso.
   Gli avvisi si salvano nella colonna `avvisi` di All Tunes e compaiono in rosso sotto il pezzo nelle liste
   (la ricerca li trova: cerca "omofobia"). Si correggono dalla scheda del pezzo.
-- **riquadro verde** se il testo parla di giustizia sociale, diritti, uguaglianza, antirazzismo o pace:
+- etichetta verde **conscious** in cima alla scheda se il testo parla di giustizia sociale, diritti, uguaglianza, antirazzismo o pace:
   il pezzo prende in automatico il genere **conscious** (puoi toglierlo dai generi), così puoi farci una crate dinamica.
   Un pezzo con un avviso di omofobia non è mai conscious.
 - "Testo non trovato online" o "Strumentale" quando non c'è niente da valutare.

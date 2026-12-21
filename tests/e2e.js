@@ -284,9 +284,9 @@ const server = http.createServer((req, res) => {
   check(bpm0 === '122', `BPM da Deezer per A1 (match "Love Train (Extended Mix)" ~ "Love Train"): ${bpm0}`);
   check(bpm1 === '', 'A2: Deezer dà bpm 0 → campo vuoto');
   check(await page.inputValue('.card[data-i="0"] [data-k=generi]') === 'disco, funk, conscious', 'generi proposti dagli stili Discogs, in minuscolo, + "conscious" dal testo');
-  await page.locator('.card[data-i="0"] .lyr.ok').scrollIntoViewIfNeeded();
+
   await shot('23-conscious');
-  check((await page.textContent('.card[data-i="0"] .lyr.ok')).includes('Conscious') && !(await page.isVisible('.card[data-i="0"] .lyr.warn')), 'A1: testo conscious da LRCLIB, nessun avviso');
+  check((await page.textContent('.card[data-i="0"] .pos .tag.conscious')) === 'conscious' && await page.locator('.card[data-i="0"] .lyr').count() === 0, 'A1: testo conscious da LRCLIB: solo l\'etichetta in cima, nessun riquadro');
   check((await page.textContent('.card[data-i="1"] .lyr')).includes('Strumentale'), 'A2: strumentale secondo LRCLIB');
   // tap tempo su A2: 120 BPM = un tocco ogni 500 ms
   await page.click('.card[data-i="1"] [data-tap]');
@@ -333,7 +333,7 @@ const server = http.createServer((req, res) => {
   check((await page.textContent('.card[data-i="0"] .lyr')).includes('non trovato'), 'B1a: testo non trovato');
   const w = await page.textContent('.card[data-i="1"] .lyr.warn');
   check(w.includes('omofobia') && w.includes('violenza') && w.includes('volgare') && w.includes('lyrics.ovh') && w.includes('elenco di parole'), `B2: avvisi dal testo di lyrics.ovh (LRCLIB aveva un titolo diverso): ${w.replace(/\s+/g, ' ').trim()}`);
-  check(!(await page.isVisible('.card[data-i="1"] .lyr.ok')), 'B2: un testo omofobo non è mai conscious');
+  check(await page.locator('.card[data-i="1"] .tag.conscious').count() === 0, 'B2: un testo omofobo non è mai conscious');
   await page.locator('.card[data-i="1"] .lyr.warn').scrollIntoViewIfNeeded();
   await shot('22-avviso-testo');
   await page.click('#save');
