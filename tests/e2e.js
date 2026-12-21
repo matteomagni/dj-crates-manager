@@ -355,6 +355,18 @@ const server = http.createServer((req, res) => {
   // modifico un genere: la crate dinamica si aggiorna
   await page.click('[data-tab=tunes]');
   await page.locator('.tune', { hasText: 'Slow Jam' }).click();
+  // suggerimenti mentre scrivo un genere
+  await page.fill('.modal [data-k=generi]', '');
+  await page.locator('.modal [data-k=generi]').pressSequentially('soul, it');
+  const sug = await page.$$eval('.modal .g-sug:not([hidden]) [data-sug]', (e) => e.map((x) => x.textContent));
+  check(sug[0] === 'italo disco' && !sug.includes('soul'), `suggerimenti per "it": ${sug}`);
+  await shot('5d-suggerimenti-generi');
+  await page.click('.modal .g-sug [data-sug="italo disco"]');
+  check(await page.inputValue('.modal [data-k=generi]') === 'soul, italo disco, ', 'tocco il suggerimento: completa il genere e aggiunge la virgola');
+  check(await page.evaluate(() => document.activeElement.dataset.k) === 'generi', 'dopo il tocco il campo resta attivo (tastiera aperta)');
+  await page.keyboard.type('dis');
+  const sug2 = await page.$$eval('.modal .g-sug:not([hidden]) [data-sug]', (e) => e.map((x) => x.textContent));
+  check(sug2[0] === 'disco' && !sug2.includes('italo disco'), `suggerimenti per "dis", senza i generi già scritti: ${sug2}`);
   await page.fill('.modal [data-k=generi]', 'Soul, Italo Disco, disco');
   await page.click('.modal [data-a=save]');
   await page.waitForFunction(() => !document.querySelector('.modal'));

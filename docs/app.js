@@ -491,19 +491,17 @@ function renderScan() {
   }
 
   if (f.step === 'review') {
-    const genres = allGenres();
     v.innerHTML = `
       <div class="row" style="margin-bottom:12px">
         <button class="btn small" id="back">← Selezione</button>
         <span class="hint grow">${esc(f.release.artista)} – ${esc(f.release.titolo)}</span>
       </div>
-      <datalist id="gl">${genres.map((g) => `<option value="${esc(g)}">`).join('')}</datalist>
       <div class="review">${f.review.map((t, i) => `
         <div class="card" data-i="${i}">
           <div class="pos">${esc(t.posizione)}</div>
           <label class="f">Titolo</label><input type="text" data-k="titolo" value="${esc(t.titolo)}">
           <label class="f">Artista</label><input type="text" data-k="artista" value="${esc(t.artista)}">
-          <label class="f">Generi (separati da virgola)</label><input type="text" data-k="generi" list="gl" autocapitalize="none" class="g-in" value="${esc(t.generi)}">
+          <label class="f">Generi (separati da virgola)</label><input type="text" data-k="generi" autocapitalize="none" class="g-in" value="${esc(t.generi)}">
           <label class="f">BPM</label>
           <div class="bpm-in"><input type="text" inputmode="decimal" data-k="bpm" value="${esc(fmtBpm(t.bpm))}" placeholder="non trovato">
             <button class="btn" data-tap>Tap tempo</button></div>
@@ -546,10 +544,9 @@ function openTuneEditor(id) {
   const m = modal(`
     <h2>Modifica pezzo</h2>
     <p class="hint">${esc(t.posizione)} · ${esc(t.disco)}</p>
-    <datalist id="gl2">${allGenres().map((g) => `<option value="${esc(g)}">`).join('')}</datalist>
     <label class="f">Titolo</label><input type="text" data-k="titolo" value="${esc(t.titolo)}">
     <label class="f">Artista</label><input type="text" data-k="artista" value="${esc(t.artista)}">
-    <label class="f">Generi (separati da virgola)</label><input type="text" data-k="generi" list="gl2" autocapitalize="none" class="g-in" value="${esc(t.generi)}">
+    <label class="f">Generi (separati da virgola)</label><input type="text" data-k="generi" autocapitalize="none" class="g-in" value="${esc(t.generi)}">
     <label class="f">BPM</label>
     <div class="bpm-in"><input type="text" inputmode="decimal" data-k="bpm" value="${esc(fmtBpm(t.bpm))}">
       <button class="btn" data-a="tap">Tap tempo</button></div>
@@ -1406,6 +1403,69 @@ window.addEventListener('hashchange', route);
 document.addEventListener('change', (e) => {
   if (e.target.classList && e.target.classList.contains('g-in')) e.target.value = cleanG(e.target.value);
 });
+
+// ------------------------------------------------------------ suggerimenti dei generi
+
+/** Generi già usati (pezzi e regole delle crate), dal più usato al meno usato. */
+function genreCounts() {
+  const n = new Map();
+  const add = (g) => n.set(g, (n.get(g) || 0) + 1);
+  (state.data?.tunes || []).forEach((t) => splitG(t.generi).forEach(add));
+  (state.data?.crates || []).forEach((c) => splitG(c.regola).forEach(add));
+  return [...n.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map((x) => x[0]);
+}
+
+/** Suggerimenti per l'ultimo genere che stai scrivendo: prima chi inizia così, poi chi lo contiene. */
+function genreSuggestions(value, max = 8) {
+  const parts = String(value || '').split(',');
+  const cur = parts.pop().trim().toLowerCase().replace(/\s+/g, ' ');
+  const have = new Set(normG(parts.join(',')));
+  const all = genreCounts().filter((g) => !have.has(g.replace(/\s+/g, '')));
+  if (!cur) return all.slice(0, max);
+  const k = cur.replace(/\s+/g, '');
+  const nk = (g) => g.replace(/\s+/g, '');
+  const starts = all.filter((g) => nk(g).startsWith(k) && g !== cur);
+  const words = all.filter((g) => !starts.includes(g) && g !== cur && g.split(/[\s-]+/).some((w) => w.startsWith(cur)));
+  const inside = all.filter((g) => !starts.includes(g) && !words.includes(g) && g !== cur && nk(g).includes(k));
+  return [...starts, ...words, ...inside].slice(0, max);
+}
+
+function showGenreSug(inp) {
+  let box = inp.nextElementSibling;
+  if (!box || !box.classList.contains('g-sug')) {
+    box = document.createElement('div');
+    box.className = 'g-sug';
+    inp.after(box);
+  }
+  const list = genreSuggestions(inp.value);
+  box.hidden = !list.length;
+  box.innerHTML = list.map((g) => `<button type="button" class="chip" data-sug="${esc(g)}">${esc(g)}</button>`).join('');
+}
+
+function hideGenreSug(inp) {
+  const box = inp.nextElementSibling;
+  if (box && box.classList.contains('g-sug')) box.hidden = true;
+}
+
+document.addEventListener('focusin', (e) => { if (e.target.classList?.contains('g-in')) showGenreSug(e.target); });
+document.addEventListener('input', (e) => { if (e.target.classList?.contains('g-in')) showGenreSug(e.target); });
+document.addEventListener('focusout', (e) => { if (e.target.classList?.contains('g-in')) hideGenreSug(e.target); });
+// tenere il dito su un suggerimento non deve chiudere la tastiera
+document.addEventListener('pointerdown', (e) => { if (e.target.closest('.g-sug')) e.preventDefault(); });
+document.addEventListener('mousedown', (e) => { if (e.target.closest('.g-sug')) e.preventDefault(); });
+document.addEventListener('click', (e) => {
+  const b = e.target.closest('.g-sug [data-sug]');
+  if (!b) return;
+  e.stopPropagation();
+  const inp = b.parentElement.previousElementSibling;
+  const parts = inp.value.split(',');
+  parts.pop();
+  inp.value = [...splitG(parts.join(',')), b.dataset.sug].join(', ') + ', ';
+  inp.focus();
+  inp.setSelectionRange(inp.value.length, inp.value.length);
+  showGenreSug(inp);
+}, true);
+
 window.addEventListener('online', updateNet);
 window.addEventListener('offline', updateNet);
 
