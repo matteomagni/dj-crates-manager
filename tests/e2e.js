@@ -15,6 +15,7 @@ fs.mkdirSync(OUT, { recursive: true });
 class Range {
   constructor(sh, r, c, nr, nc) { Object.assign(this, { sh, r, c, nr, nc }); }
   setValues(v) { v.forEach((row, i) => row.forEach((x, j) => this.sh.set(this.r + i, this.c + j, x))); return this; }
+  clearContent() { for (let i = 0; i < this.nr; i++) for (let j = 0; j < this.nc; j++) this.sh.set(this.r + i, this.c + j, ''); return this; }
   setFormula(f) { this.sh.formulas.push(f); this.sh.set(this.r, this.c, f); return this; }
   setNumberFormat() { return this; } setFontWeight() { return this; }
   getValues() {
@@ -246,7 +247,10 @@ const server = http.createServer((req, res) => {
     const out = ctx.doPost({ postData: { contents: route.request().postData() } });
     route.fulfill({ status: 200, contentType: 'application/json', headers: { 'Access-Control-Allow-Origin': '*' }, body: out.text });
   });
-  const shot = (n) => page.screenshot({ path: `${OUT}/${n}.png` });
+  const shot = async (n) => {
+    await page.evaluate(() => { const t = document.querySelector('#toast'); if (t) t.hidden = true; });
+    await page.screenshot({ path: `${OUT}/${n}.png` });
+  };
   const view = () => page.locator('#view');
 
   await page.goto('http://localhost:8765/');
@@ -286,7 +290,7 @@ const server = http.createServer((req, res) => {
   check(await page.inputValue('.card[data-i="0"] [data-k=generi]') === 'disco, funk, conscious', 'generi proposti dagli stili Discogs, in minuscolo, + "conscious" dal testo');
 
   await shot('23-conscious');
-  check((await page.textContent('.card[data-i="0"] .pos .tag.conscious')) === 'conscious' && await page.locator('.card[data-i="0"] .lyr').count() === 0, 'A1: testo conscious da LRCLIB: solo l\'etichetta in cima, nessun riquadro');
+  check((await page.textContent('.card[data-i="0"] .pos .tag.conscious')) === 'conscious' && await page.locator('.card[data-i="0"] .lyr.warn').count() === 0 && (await page.textContent('.card[data-i="0"] .lyr')).includes('nessun avviso'), 'A1: testo conscious da LRCLIB: etichetta in cima, nessun ⚠');
   check((await page.textContent('.card[data-i="1"] .lyr')).includes('Strumentale'), 'A2: strumentale secondo LRCLIB');
   // tap tempo su A2: 120 BPM = un tocco ogni 500 ms
   await page.click('.card[data-i="1"] [data-tap]');
@@ -332,7 +336,20 @@ const server = http.createServer((req, res) => {
   await page.fill('.card[data-i="1"] [data-k=generi]', 'Soul, Italo Disco');
   check((await page.textContent('.card[data-i="0"] .lyr')).includes('non trovato'), 'B1a: testo non trovato');
   const w = await page.textContent('.card[data-i="1"] .lyr.warn');
-  check(w.includes('omofobia') && w.includes('violenza') && w.includes('volgare') && w.includes('lyrics.ovh') && w.includes('elenco di parole'), `B2: avvisi dal testo di lyrics.ovh (LRCLIB aveva un titolo diverso): ${w.replace(/\s+/g, ' ').trim()}`);
+  check(w.includes('Possibile: omofobia, violenza, volgare') && w.includes('Leggi il testo'), `B2: ⚠ suggerito dal testo di lyrics.ovh (LRCLIB aveva un titolo diverso): ${w.replace(/\s+/g, ' ').trim()}`);
+  await page.click('.card[data-i="1"] [data-lyr-open]');
+  await page.waitForSelector('.lyrics-modal .lyrics');
+  const marks = await page.$$eval('.lyrics-modal .lyrics mark', (e) => e.map((x) => x.className + ':' + x.textContent));
+  check(marks[0] === 'm-omofobia:Boom bye bye' && marks[1] === 'm-omofobia:batty bwoy' && marks.includes('m-violenza:Shoot') && marks.includes('m-volgare:fuck'), `testo completo con le parole evidenziate per categoria: ${marks.join(' ')}`);
+  const lm = await page.textContent('.lyrics-modal');
+  check(lm.includes('testo da lyrics.ovh') && lm.includes('suggerimento') && lm.includes('Boom bye bye'), 'il testo dice da dove viene e che il ⚠ è un suggerimento');
+  await shot('24-testo-completo');
+  await page.click('.lyrics-modal [data-x="0"]'); // Ignora l'avviso
+  check(await page.locator('.card[data-i="1"] .lyr.warn').count() === 0 && (await page.textContent('.card[data-i="1"] .lyr')).includes('Avviso ignorato'), 'dal testo completo si può ignorare il ⚠');
+  check(await page.inputValue('.card[data-i="1"] [data-k=generi]') .then((v) => v.toLowerCase()) === 'soul, italo disco', 'ignorare il ⚠ non tocca i campi già scritti');
+  await page.click('.card[data-i="1"] [data-lyr-open]');
+  await page.click('.lyrics-modal [data-x="0"]'); // Rimetti l'avviso
+  check((await page.textContent('.card[data-i="1"] .lyr.warn')).includes('omofobia'), 'e rimetterlo');
   check(await page.locator('.card[data-i="1"] .tag.conscious').count() === 0, 'B2: un testo omofobo non è mai conscious');
   await page.locator('.card[data-i="1"] .lyr.warn').scrollIntoViewIfNeeded();
   await shot('22-avviso-testo');
@@ -354,6 +371,11 @@ const server = http.createServer((req, res) => {
     await page.fill('.toolbar input', '');
     // il pezzo si può correggere a mano: tolgo un avviso dalla scheda
     await page.locator('.tune', { hasText: 'Slow Jam' }).locator('.info').click();
+    await page.fill('.modal [data-k=avvisi]', '');
+    await page.click('.modal [data-a=lyrics]');
+    await page.waitForSelector('.lyrics-modal .lyrics');
+    await page.click('.lyrics-modal [data-x="0"]'); // Usa questi avvisi
+    check(await page.inputValue('.modal [data-k=avvisi]') === 'omofobia, violenza, volgare', 'dalla scheda di un pezzo salvato: testo completo e "Usa questi avvisi"');
     await page.fill('.modal [data-k=avvisi]', 'omofobia');
     await page.click('.modal [data-a=save]');
     await page.waitForFunction(() => !document.querySelector('.modal'));
@@ -377,13 +399,47 @@ const server = http.createServer((req, res) => {
     check(b.headers['x-api-key'] === 'sk-test' && b.body.model === 'claude-opus-5-6' && b.body.output_config.format.type === 'json_schema' && b.body.messages[0].content.includes('<lyrics>'), 'richiesta a Claude: modello, schema JSON e testo');
     const k = call(c3, p2.APP_KEY, 'lyrics', { tracks: [{ titolo: 'Rotto', artista: 'X' }] });
     check(k.ok && k.result[0].stato === 'non trovato', 'nessun errore se il testo manca');
-    // senza testo trovato Claude non viene chiamato; con Claude in errore si usa l'elenco di parole
-    const judge = c3.keywordJudge_;
-    check(judge('we kill a man, shoot him with a gun').avvisi.length === 0, 'parole: 3 parole violente non bastano');
-    check(judge('Gun inna mi hand, shoot, kill, murder').avvisi.join() === 'violenza', 'parole: 4 parole violente = violenza');
-    check(judge('chi chi man fi dead').avvisi.join() === 'omofobia', 'parole: una sola parola omofoba basta');
-    check(judge('Libertà, giustizia e pace per tutti').conscious === true, 'parole: testo italiano conscious (con le accentate)');
-    check(judge('I love you baby, dance all night').conscious === false && judge('I love you baby').avvisi.length === 0, 'parole: canzone d\'amore senza avvisi né conscious');
+  }
+
+  console.log('Elenco di parole');
+  {
+    const judge = (t) => page.evaluate((x) => { const j = judgeLyrics(x); return { avvisi: j.avvisi, conscious: j.conscious }; }, t);
+    check((await judge('we kill a man, shoot him with a gun')).avvisi.length === 0, 'parole: 3 parole violente non bastano');
+    check((await judge('Gun inna mi hand, shoot, kill, murder')).avvisi.join() === 'violenza', 'parole: 4 parole violente = violenza');
+    check((await judge('chi-chi man fi dead')).avvisi.join() === 'omofobia', 'parole: una sola parola omofoba basta (trattino = spazio)');
+    check((await judge('Libertà, giustizia e pace per tutti')).conscious === true, 'parole: testo italiano conscious (con le accentate)');
+    check((await judge('Babylon shitstem, we want equal rights')).avvisi.length === 0, 'parole: "shitstem" non è una parolaccia');
+    check((await judge('I love you baby, dance all night')).conscious === false && (await judge('I love you baby')).avvisi.length === 0, 'parole: canzone d\'amore senza avvisi né conscious');
+    check(SS.getSheetByName('Parole').data.length > 100, `tab "Parole" creato con l'elenco di base (${SS.getSheetByName('Parole').data.length - 1} parole)`);
+    await page.click('[data-tab=settings]');
+    await page.click('#words');
+    await page.waitForSelector('.wcat');
+    check(await page.locator('.wcat').count() === 4 && (await page.textContent('#title')) === 'Parole da segnalare', 'pagina dell\'elenco con 4 categorie');
+    check((await page.inputValue('#sample')).includes('batty bwoy') && (await page.textContent('#preview')).includes('⚠ omofobia'), 'la prova parte dall\'ultimo testo aperto');
+    await page.fill('#sample', 'Sugar baby, my sugar, I love you');
+    check((await page.textContent('#preview')).includes('nessun avviso'), 'anteprima: nessun avviso');
+    await page.fill('.wcat[data-c=volgare] input', 'sugar');
+    await page.click('.wcat[data-c=volgare] .add button');
+    const pv = await page.textContent('#preview');
+    check(pv.includes('⚠ volgare') && (await page.textContent('#view')).includes('Modifiche non salvate'), 'anteprima subito aggiornata con la parola nuova, prima di salvare');
+    check((await page.$$eval('#preview mark', (e) => e.map((x) => x.className + ':' + x.textContent))).join() === 'm-volgare:Sugar,m-volgare:sugar', 'anteprima: parole nuove evidenziate');
+    await page.locator('.wcat[data-c=violenza] [data-del="duppy"]').click();
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await shot('25-parole');
+    await page.locator('#sample').scrollIntoViewIfNeeded();
+    await page.evaluate(() => window.scrollBy(0, 220));
+    await shot('25b-parole-prova');
+    await page.click('#wsave');
+    await page.waitForFunction(() => document.querySelector('#toast').textContent.includes('Elenco salvato'));
+    const pw = SS.getSheetByName('Parole').data.filter((r) => r[0]);
+    check(pw.some((r) => r[0] === 'volgare' && r[1] === 'sugar') && !pw.some((r) => r[1] === 'duppy'), 'elenco salvato nel tab "Parole" (aggiunta e tolta)');
+    check(await page.isDisabled('#wsave') && !(await page.textContent('#view')).includes('Modifiche non salvate'), 'dopo il salvataggio niente modifiche in sospeso');
+    await page.click('#reset');
+    await page.waitForFunction(() => document.querySelector('#toast').textContent.includes('ripristinato'));
+    const pr = SS.getSheetByName('Parole').data.filter((r) => r[0]);
+    check(!pr.some((r) => r[1] === 'sugar') && pr.some((r) => r[1] === 'duppy'), 'Ripristina rimette l\'elenco di base');
+    check(!(await page.textContent('#preview')).includes('⚠ volgare'), 'anteprima aggiornata dopo il ripristino');    await page.click('[data-tab=tunes]');
+    await page.waitForSelector('.tune');
   }
   const shown = await page.$$eval('.tune .tag', (e) => e.map((x) => x.textContent));
   check(shown.length > 0 && shown.every((g) => g === g.toLowerCase()), 'etichette dei generi mostrate in minuscolo');
@@ -502,7 +558,7 @@ const server = http.createServer((req, res) => {
   await longPress(rowOf('Slow Jam'));
   await page.waitForSelector('.modal.menu');
   const items = await page.$$eval('.modal.menu .menu-b', (e) => e.map((x) => x.textContent));
-  check(JSON.stringify(items) === '["Seleziona","Aggiungi a crate","Togli dalla crate","Annulla"]', `pressione lunga in una crate manuale: menu ${items}`);
+  check(JSON.stringify(items) === '["Seleziona","Aggiungi a crate","⚠ Testi","Togli dalla crate","Annulla"]', `pressione lunga in una crate manuale: menu ${items}`);
   await page.locator('.modal.menu .menu-b', { hasText: 'Togli dalla crate' }).click();
   await page.waitForFunction(() => document.querySelectorAll('#list .tune').length === 1);
   check(true, 'pezzo tolto dalla crate manuale');
@@ -599,6 +655,31 @@ const server = http.createServer((req, res) => {
   check(crateOf('Peak time').length === 3 && crateOf('Tutto').length === 3, 'più pezzi aggiunti in un colpo a una crate esistente e a una nuova');
   check(SS.getSheetByName('Crate manuali').data.length === 7, 'nessun doppione nelle crate manuali');
   check(!(await page.isVisible('[data-sa=add]')), 'dopo il salvataggio la selezione multipla si chiude');
+
+  console.log('Controllo dei testi di pezzi già salvati');
+  await longPress(rowOf('Slow Jam'));
+  await page.waitForSelector('.modal.menu');
+  check(await page.locator('.modal.menu .menu-b', { hasText: 'Testi' }).count() === 1, 'il controllo dei testi c\'è anche nel menu della pressione lunga');
+  await page.locator('.modal.menu .menu-b', { hasText: 'Seleziona' }).click();
+  await page.click('#sel-all');
+  check((await page.textContent('[data-sa=lyr]')) === '⚠ Testi (3)', 'selezione multipla: bottone "⚠ Testi"');
+  await shot('27-selezione-testi');
+  await page.click('[data-sa=lyr]');
+  await page.waitForSelector('.modal .lchk');
+  const lr = await page.$$eval('.modal .lchk li', (e) => e.map((x) => x.textContent.replace(/\s+/g, ' ').trim()));
+  const sj = lr.find((x) => x.startsWith('Slow Jam'));
+  check(lr.length === 3 && sj.includes('⚠ omofobia → ⚠ omofobia⚠ violenza⚠ volgare') && lr.some((x) => x.includes('testo non trovato')), `elenco con cosa cambia per ogni pezzo: ${lr.join(' | ')}`);
+  check(await page.locator('.modal .lchk input:checked').count() === 1 && (await page.textContent('.modal [data-a=ok]')) === 'Applica (1)', 'spuntati solo i pezzi da aggiornare');
+  await shot('26-controllo-testi');
+  await page.locator('.modal .lchk li', { hasText: 'Slow Jam' }).locator('[data-read]').click();
+  await page.waitForSelector('.lyrics-modal .lyrics mark');
+  check(true, '"Leggi" apre il testo completo del pezzo');
+  await page.click('.lyrics-modal [data-x=close]');
+  await page.click('.modal [data-a=ok]');
+  await page.waitForFunction(() => !document.querySelector('.modal'));
+  const at = SS.getSheetByName('All Tunes').data;
+  check(at.find((r) => r[3] === 'Slow Jam')[at[0].indexOf('avvisi')] === 'omofobia, violenza, volgare', 'avvisi applicati al pezzo già salvato');
+  check(!(await page.isVisible('[data-sa=add]')), 'dopo il controllo la selezione si chiude');
 
   console.log('Playlist su YouTube');
   await page.click('[data-tab=crates]');

@@ -36,6 +36,10 @@ var SHEETS = {
     name: 'Crate manuali',
     headers: ['crate_id', 'track_id'],
   },
+  words: {
+    name: 'Parole',
+    headers: ['categoria', 'parola'],
+  },
 };
 
 var EDITABLE = ['titolo', 'artista', 'generi', 'in', 'out', 'avvisi'];
@@ -98,6 +102,7 @@ var ACTIONS = {
   release: release_,
   bpm: bpm_,
   lyrics: lyrics_,
+  saveWords: function (req) { return withLock_(function () { return saveWords_(req); }); },
   saveDisc: function (req) { return withLock_(function () { return saveDisc_(req); }); },
   updateTune: function (req) { return withLock_(function () { return updateTune_(req); }); },
   deleteTune: function (req) { return withLock_(function () { return deleteTune_(req); }); },
@@ -124,6 +129,7 @@ function all_() {
     }),
     crates: rows_('crates').map(strip_),
     manual: rows_('manual').map(strip_),
+    words: rows_('words').map(function (w) { return { categoria: String(w.categoria), parola: String(w.parola) }; }),
   };
 }
 
@@ -449,10 +455,10 @@ function sameTitle_(a, b) {
 }
 
 // ---------------------------------------------------------------- Testi (LRCLIB, lyrics.ovh, Claude)
-// Per ogni pezzo scelto cerca il testo e lo valuta: avvisi per violenza, omofobia e volgarità,
-// e "conscious" se parla di giustizia sociale, diritti o pace.
-// Con la proprietà ANTHROPIC_API_KEY la valutazione la fa Claude; senza, un elenco di parole
-// (inglese, patois giamaicano, italiano), meno preciso ma gratuito.
+// Per ogni pezzo scelto cerca il testo e lo restituisce alla web app, che lo confronta con
+// l'elenco di parole del tab "Parole" (modificabile dall'app): avvisi per violenza, omofobia
+// e volgarità, "conscious" se parla di giustizia sociale, diritti o pace.
+// Con la proprietà ANTHROPIC_API_KEY il giudizio lo dà invece Claude.
 
 var LYRICS_UA_ = 'DJCratesManager/0.1';
 
@@ -498,86 +504,79 @@ function findLyrics_(t) {
 }
 
 /**
- * Per ogni pezzo: { stato: 'trovato'|'strumentale'|'non trovato', fonte, avvisi: [...],
- * conscious: bool, motivo, metodo: 'Claude'|'parole' }.
+ * Per ogni pezzo: { stato: 'trovato'|'strumentale'|'non trovato', fonte, testo }.
+ * Con Claude anche { avvisi: [...], conscious, motivo, metodo: 'Claude' }; senza, valuta la web app.
  */
 function lyrics_(req) {
   var tracks = (req.tracks || []).slice(0, 30);
   var found = tracks.map(findLyrics_);
   var res = found.map(function (f) {
-    if (!f) return { stato: 'non trovato', avvisi: [], conscious: false };
-    if (f.strumentale) return { stato: 'strumentale', fonte: f.fonte, avvisi: [], conscious: false };
-    return { stato: 'trovato', fonte: f.fonte };
+    if (!f) return { stato: 'non trovato' };
+    if (f.strumentale) return { stato: 'strumentale', fonte: f.fonte };
+    return { stato: 'trovato', fonte: f.fonte, testo: f.testo };
   });
   var ai = prop_('ANTHROPIC_API_KEY') ? claudeJudge_(tracks, found) : [];
-  res.forEach(function (r, i) {
-    if (r.stato !== 'trovato') return;
-    var v = ai[i] || keywordJudge_(found[i].testo);
-    r.avvisi = v.avvisi;
-    r.conscious = v.conscious;
-    r.motivo = v.motivo;
-    r.metodo = v.metodo;
+  ai.forEach(function (v, i) {
+    if (!v) return;
+    res[i].avvisi = v.avvisi;
+    res[i].conscious = v.conscious;
+    res[i].motivo = v.motivo;
+    res[i].metodo = v.metodo;
   });
   return res;
 }
 
-// --- valutazione con l'elenco di parole
+// --- elenco di parole (tab "Parole": categoria, parola)
+// "*" = qualsiasi finale (kill* trova kill, killer, killing); spazi e trattini sono intercambiabili.
 
-var LYRIC_WORDS_ = {
-  // basta una parola: insulti e incitamenti contro gay e lesbiche (anche in patois)
-  omofobia: [
-    /\bbatty\s*-?\s*(?:bwoy|boy|man|men|hole)s?\b/g, /\bbattyman\b/g, /\bchi\s*-?\s*chi\s*(?:man|men|bwoy)\b/g,
-    /\bboom\s*bye\s*bye\b/g, /\bfagg?ots?\b/g, /\bfags?\b/g, /\bsodomites?\b/g, /\bdykes?\b/g,
-    /\bbun\s+(?:a\s+)?(?:fire\s+)?(?:pon\s+)?(?:di\s+|de\s+|the\s+)?(?:batty|chi\s*chi|gay)/g,
-    /\bfroci[oe]?\b/g, /\bfinocchi?\b/g, /\bricchion[ei]\b/g, /\bculatton[ei]\b/g,
-  ],
-  // servono almeno 4 occorrenze: un pezzo contro la guerra nomina le armi una volta o due
-  violenza: [
-    /\bkill(?:s|ed|in'?|ing)?\b/g, /\bmurd(?:er|a)(?:s|ed|er|in'?|ing)?\b/g, /\bshoot(?:s|in'?|ing)?\b/g,
-    /\bgun(?:s|shot|man|men)?\b/g, /\bbullets?\b/g, /\bglocks?\b/g, /\b(?:auto)?matics?\b/g, /\brifles?\b/g,
-    /\bak-?47\b/g, /\bm-?16\b/g, /\bstab(?:s|bed|bing)?\b/g, /\bmachete\b/g, /\bduppy\b/g,
-    /\bbody\s*bags?\b/g, /\bblood\s*(?:a\s+)?run\b/g, /\buccid\w*\b/g, /\bammazz\w*\b/g, /\bspar(?:are|o|a|ano)\b/g,
-    /\bpistol[ae]?\b/g,
-  ],
-  // servono almeno 2 occorrenze
-  volgare: [
-    /\bfuck\w*\b/g, /\bshit\w*\b/g, /\bpussy\b/g, /\bbitch\w*\b/g, /\bcunts?\b/g, /\bcocks?\b/g, /\bdicks?\b/g,
-    /\bpum\s*-?\s*pum\b/g, /\bpunani\b/g, /\b(?:blood|bumbo|bombo|rass|pussy)\s*-?\s*cl(?:aa|a)t\b/g,
-    /\bcazz\w*\b/g, /\bfica\b/g, /\bfiga\b/g, /\btroi[ae]\b/g, /\bputtan\w*\b/g, /\bvaffanculo\b/g, /\bstronz\w*\b/g,
-    /\bmerd[ae]\b/g,
-  ],
-  // conta le parole diverse: ne servono almeno 3
-  conscious: [
-    /\bjustice\b/g, /\binjustice\b/g, /\bequal\s+rights\b/g, /\bhuman\s+rights\b/g, /\bfreedom\b/g, /\bliberat\w*\b/g,
-    /\boppress\w*\b/g, /\bdowntrodden\b/g, /\bbabylon\b/g, /\bshitstem\b/g, /\bpoverty\b/g, /\bsufferers?\b/g,
-    /\bunity\b/g, /\brevolution\w*\b/g, /\bstruggle\b/g, /\bapartheid\b/g, /\bracis\w*\b/g, /\bslave(?:ry|s)?\b/g,
-    /\bpeace\b/g, /\bwar\b/g, /\bstand\s+up\b/g, /\bone\s+love\b/g, /\brights\b/g, /\bequality\b/g, /\bghetto\s+youths?\b/g,
-    /\bgiustizia\b/g, /\blibert[aà](?![a-z])/g, /\buguaglianza\b/g, /\brazzism\w*\b/g, /\boppression\w*\b/g, /\bpovert[aà](?![a-z])/g,
-    /\bpace\b/g, /\bdiritti\b/g,
-  ],
+var WORD_CATS_ = ['omofobia', 'violenza', 'volgare', 'conscious'];
+
+var DEFAULT_WORDS_ = {
+  omofobia: ['batty bwoy', 'batty boy', 'batty man', 'battyman', 'batty hole', 'chi chi man', 'chichi man',
+    'chi chi bwoy', 'boom bye bye', 'bun batty', 'bun chi chi', 'faggot*', 'fag', 'fags', 'sodomite*', 'dyke*',
+    'frocio', 'froci', 'finocchio', 'finocchi', 'ricchione', 'ricchioni', 'culattone', 'culattoni'],
+  violenza: ['kill*', 'murd*', 'shoot*', 'gun', 'guns', 'gunshot*', 'gunman', 'gunmen', 'bullet*', 'glock*',
+    'matic', 'automatic', 'rifle*', 'ak47', 'm16', 'stab*', 'machete', 'duppy', 'body bag*', 'uccid*', 'ammazz*',
+    'sparare', 'sparo', 'spara', 'sparano', 'pistol*'],
+  volgare: ['fuck*', 'shit', 'shits', 'shitty', 'bullshit', 'pussy', 'bitch*', 'cunt*', 'cock', 'cocks', 'dick',
+    'dicks', 'pum pum', 'punani', 'bloodclaat', 'bloodclat', 'bumboclaat', 'bumbo claat', 'rassclaat',
+    'rass claat', 'pussyclaat', 'cazz*', 'fica', 'figa', 'troia', 'troie', 'puttan*', 'vaffanculo', 'stronz*',
+    'merda', 'merde'],
+  conscious: ['justice', 'injustice', 'equal rights', 'human rights', 'rights', 'equality', 'freedom',
+    'liberat*', 'oppress*', 'downtrodden', 'babylon', 'shitstem', 'poverty', 'sufferer*', 'unity',
+    'revolution*', 'struggle', 'apartheid', 'racis*', 'slavery', 'slave', 'slaves', 'peace', 'war', 'stand up',
+    'one love', 'ghetto youth*', 'giustizia', 'libertà', 'uguaglianza', 'razzism*', 'povertà', 'pace', 'diritti'],
 };
 
-function keywordJudge_(text) {
-  var s = String(text || '').toLowerCase().replace(/[’`]/g, "'");
-  var hits = {};
-  Object.keys(LYRIC_WORDS_).forEach(function (k) {
-    var words = [], n = 0, kinds = 0;
-    LYRIC_WORDS_[k].forEach(function (re) {
-      var m = s.match(re);
-      if (!m) return;
-      kinds++;
-      n += m.length;
-      if (words.length < 3 && words.indexOf(m[0]) < 0) words.push(m[0]);
-    });
-    hits[k] = { n: n, kinds: kinds, words: words };
+function cleanWord_(w) {
+  return String(w || '').toLowerCase().replace(/\s+/g, ' ').trim();
+}
+
+/** Riempie il tab "Parole" con l'elenco di base (alla creazione, o con "Ripristina"). */
+function seedWords_(sh) {
+  var rows = [];
+  WORD_CATS_.forEach(function (c) { DEFAULT_WORDS_[c].forEach(function (w) { rows.push([c, w]); }); });
+  sh.getRange(2, 1, rows.length, 2).setValues(rows);
+}
+
+/** Sostituisce tutto l'elenco: words = [{categoria, parola}]. Con reset: true torna a quello di base. */
+function saveWords_(req) {
+  var sh = table_('words');
+  var last = sh.getLastRow();
+  if (last > 1) sh.getRange(2, 1, last - 1, 2).clearContent();
+  if (req.reset) {
+    seedWords_(sh);
+    return all_();
+  }
+  var seen = {}, rows = [];
+  (req.words || []).forEach(function (w) {
+    var c = String(w.categoria || ''), p = cleanWord_(w.parola);
+    if (WORD_CATS_.indexOf(c) < 0 || !p || seen[c + '|' + p]) return;
+    seen[c + '|' + p] = true;
+    rows.push([c, p]);
   });
-  var avvisi = [], why = [];
-  if (hits.omofobia.n >= 1) { avvisi.push('omofobia'); why.push('“' + hits.omofobia.words.join('”, “') + '”'); }
-  if (hits.violenza.n >= 4) { avvisi.push('violenza'); why.push(hits.violenza.n + ' parole violente (“' + hits.violenza.words.join('”, “') + '”…)'); }
-  if (hits.volgare.n >= 2) { avvisi.push('volgare'); why.push(hits.volgare.n + ' parolacce'); }
-  var conscious = !hits.omofobia.n && hits.conscious.kinds >= 3 && hits.conscious.n > hits.violenza.n;
-  if (conscious) why.push('parla di ' + hits.conscious.words.join(', '));
-  return { avvisi: avvisi, conscious: conscious, motivo: why.join('; '), metodo: 'parole' };
+  if (rows.length) sh.getRange(2, 1, rows.length, 2).setValues(rows);
+  return all_();
 }
 
 // --- valutazione con Claude (se c'è ANTHROPIC_API_KEY)
@@ -845,6 +844,7 @@ function table_(key) {
     if (key === 'tunes') sh.getRange('G:G').setNumberFormat('0.0');
     sh.getRange(1, 1, 1, def.headers.length).setValues([def.headers]).setFontWeight('bold');
     sh.setFrozenRows(1);
+    if (key === 'words') seedWords_(sh);
   } else if (!CHECKED_[key]) {
     migrate_(key, sh);
   }
