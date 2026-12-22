@@ -123,7 +123,7 @@ e aggiorna le formule dei tab crate; i dati esistenti non vengono toccati.
 
 ### Tags
 Sotto i generi, nella revisione e nella scheda del pezzo: tocca un tag per accenderlo o spegnerlo, scrivine uno nuovo
-in **+ tag** (Invio). Già pronti: **conscious** (lo accende anche il controllo dei testi) e **uplifting**; i tag che usi
+in **+ tag** (Invio). Già pronti: **conscious** (giallo, lo accende anche il controllo dei testi), **uplifting** (azzurro) e **ganja tune** (verde); i tag che usi
 vengono proposti anche negli altri pezzi. Nelle liste i tag hanno il bordo, i generi lo sfondo pieno.
 I tag funzionano come i generi nei filtri sopra le liste, nella ricerca e nelle **crate dinamiche**
 (una crate con regola `uplifting` prende i pezzi con quel tag). Nel foglio sono la colonna `tags` di All Tunes.
