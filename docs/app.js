@@ -116,7 +116,7 @@ function modal(html, cls = '') {
 }
 
 /**
- * Testata: titolo, sottotitolo (es. "Manuale · 12 pezzi"), freccia indietro (back: hash) e bottoni a destra (acts: html).
+ * Testata: titolo, sottotitolo (es. "12 · Manuale"), freccia indietro (back: hash) e bottoni a destra (acts: html).
  * Ogni vista la richiama, così quello che non passa sparisce.
  */
 function setTitle(t, { sub = '', back = '', acts = '' } = {}) {
@@ -1107,7 +1107,7 @@ function openTuneEditor(id) {
   const manual = state.data.crates.filter((c) => c.tipo === 'manuale');
   const mine = new Set(state.data.manual.filter((m) => m.track_id === id).map((m) => m.crate_id));
   const m = modal(`
-    <h2>Modifica pezzo</h2>
+    <h2>Modifica</h2>
     <p class="hint">${esc(t.posizione)} · ${esc(t.disco)}</p>
     <label class="f">Titolo</label><input type="text" data-k="titolo" value="${esc(t.titolo)}">
     <label class="f">Artista</label><input type="text" data-k="artista" value="${esc(t.artista)}">
@@ -2126,7 +2126,7 @@ function renderTunes() {
   const tunes = genreFilter($('#gf'), 'all', () => state.data.tunes, again);
   const total = state.data.tunes.length;
   pieceList($('#list'), 'all', tunes, {
-    onCount: (n) => setSub(n === total ? nPezzi(total) : `${n} di ${nPezzi(total)}`),
+    onCount: (n) => setSub(n === total ? `${total}` : `${n} di ${total}`),
     onRow: openTuneEditor,
     swipe: { run: (id) => deleteTunes([id], again) },
     actions: [
@@ -2321,7 +2321,7 @@ function renderCrate(id) {
   const kind = manual ? 'Manuale' : 'Dinamica: ' + ruleText(c);
   const total = crateTunes(c).length;
   setTitle(c.nome, {
-    sub: `${nPezzi(total)} · ${kind}`, back: '#crates',
+    sub: `${total} · ${kind}`, back: '#crates',
     acts: `<button class="hbtn box" id="edit" aria-label="Modifica crate" title="Modifica crate">${ic('edit')}</button>
       <button class="hbtn box danger" id="del" aria-label="Elimina crate" title="Elimina crate">${ic('trash')}</button>`,
   });
@@ -2378,7 +2378,7 @@ function renderCrate(id) {
     emptyMsg: manual ? 'Crate vuota: aggiungi un disco o scegli i pezzi da All Tunes' : 'Nessun pezzo con questi generi',
     rerender: again,
     hand: handOrder(c, again),
-    onCount: (n) => setSub(`${n === total ? nPezzi(total) : `${n} di ${nPezzi(total)}`} · ${kind}`),
+    onCount: (n) => setSub(`${n === total ? total : `${n} di ${total}`} · ${kind}`),
   });
 }
 
