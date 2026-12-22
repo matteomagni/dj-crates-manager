@@ -149,15 +149,20 @@ const YouTube = {
     ytLog.push('videos:' + o.id);
     return { items: o.id.split(',').filter((id) => ytVideos[id]).map((id) => ({ id, snippet: { title: ytVideos[id].t, channelTitle: ytVideos[id].ch, publishedAt: '2015-01-01T00:00:00Z', description: ytVideos[id].desc || '' }, contentDetails: { duration: ytVideos[id].d, definition: ytVideos[id].hd ? 'hd' : 'sd', licensedContent: !!ytVideos[id].desc } })) };
   } },
-  Playlists: { insert(r) { ytLog.push('playlist:' + r.snippet.title + ':' + r.status.privacyStatus); ytPL.length = 0; ytPL.gone = false; return { id: 'PLtest' + (++ytPL.n) }; } },
+  Playlists: { insert(r) { ytLog.push('playlist:' + r.snippet.title + ':' + r.status.privacyStatus); ytPL.length = 0; ytPL.gone = false; ytPL.fresh = true; ytPL.notYet = true; return { id: 'PLtest' + (++ytPL.n) }; } },
   PlaylistItems: {
     insert(r) {
+      // come YouTube vero: subito dopo la creazione la playlist risulta "non trovata" una volta,
+      // e una playlist nuova rifiuta la posizione esplicita
+      if (ytPL.notYet) { ytPL.notYet = false; throw new Error('GoogleJsonResponseException: playlistNotFound (404)'); }
+      if (ytPL.fresh && r.snippet.position != null) throw new Error('GoogleJsonResponseException: manualSortRequired');
       ytLog.push('item:' + r.snippet.resourceId.videoId);
       const it = { id: 'it' + (++ytPL.n), videoId: r.snippet.resourceId.videoId };
       ytPL.splice(r.snippet.position == null ? ytPL.length : r.snippet.position, 0, it);
       return { id: it.id };
     },
     list(part, o) {
+      ytPL.fresh = false;
       if (ytPL.gone) throw new Error('GoogleJsonResponseException: playlistNotFound (404)');
       return { items: ytPL.map((x) => ({ id: x.id, snippet: { resourceId: { videoId: x.videoId } } })) };
     },
@@ -177,7 +182,7 @@ function makeBackend(book, props, withYouTube = true) {
   const ctx = {
     SpreadsheetApp: { getActiveSpreadsheet: () => SS, openById: () => SS },
     PropertiesService: { getScriptProperties: () => ({ getProperty: (k) => props[k] || null, setProperty: (k, v) => { props[k] = v; } }) },
-    Utilities: { getUuid: () => require('crypto').randomUUID() },
+    Utilities: { getUuid: () => require('crypto').randomUUID(), sleep() {} },
     LockService: { getScriptLock: () => ({ waitLock() {}, releaseLock() {} }) },
     ContentService: { MimeType: { JSON: 'json' }, createTextOutput: (t) => ({ text: t, setMimeType() { return this; } }) },
     Logger: { log: (m) => console.log('  [gs]', m) },
