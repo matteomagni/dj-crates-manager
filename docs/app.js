@@ -1527,16 +1527,19 @@ async function plCreate(m, c, rows, title) {
     <a class="btn primary big" id="pl-open" href="${esc(r.url)}" target="_blank" rel="noopener">Apri su YouTube</a>`;
 }
 
-// ------------------------------------------------------------ ascolto (anteprime Deezer)
+// ------------------------------------------------------------ ascolto (anteprime Deezer, poi YouTube)
 
 /*
- * Pressione lunga su un pezzo → "Ascolta": parte l'anteprima di 30 secondi di Deezer e poi i pezzi
- * successivi della lista, nell'ordine in cui si vedono. È un normale file audio, quindi continua anche
- * con l'app in sottofondo o lo schermo spento, con i comandi nella schermata di blocco.
- * (YouTube nei browser si ferma a schermo spento senza Premium.)
+ * Pressione lunga su un pezzo → "Ascolta": 30 secondi del pezzo, poi i successivi della lista, nell'ordine
+ * in cui si vedono. Prima fonte l'anteprima di Deezer, ma solo se titolo, artista e versione tornano
+ * (stesso punteggio usato per le playlist). Altrimenti 30 secondi da YouTube: il video già scelto per il
+ * pezzo o il miglior risultato della ricerca. Deezer è un normale audio e continua a schermo spento;
+ * YouTube ha bisogno del suo riquadro visibile e senza Premium si ferma a schermo spento.
  */
-const player = { queue: [], i: -1, name: '', audio: null, found: new Map(), next: null, run: 0 };
-const PREVIEW_TTL = 30 * 60 * 1000; // i link delle anteprime scadono: dopo mezz'ora si cercano di nuovo
+const player = { queue: [], i: -1, name: '', audio: null, found: new Map(), run: 0, src: null, yt: null };
+const PREVIEW_TTL = 30 * 60 * 1000; // i link delle anteprime di Deezer scadono: dopo mezz'ora si cercano di nuovo
+const CLIP = 30;                    // secondi di ogni anteprima YouTube
+const LS_YT = 'cd.ytprev';          // video YouTube trovati per l'ascolto (le ricerche sono 100 al giorno)
 
 /** Chiamata all'API pubblica di Deezer in JSONP (non permette fetch da un altro sito). */
 function deezerJsonp(path) {
@@ -1552,34 +1555,58 @@ function deezerJsonp(path) {
   });
 }
 
-/** Quanto un risultato di Deezer somiglia al pezzo: parole del titolo e dell'artista in comune. */
-function dzScore(t, x) {
-  const tw = words(baseTitle(t.titolo)), xw = new Set(words(x.title));
-  const aw = artWords(t), xa = new Set(words(x.artist && x.artist.name));
-  const hit = (ws, set) => (ws.length ? ws.filter((w) => set.has(w)).length / ws.length : 0);
-  return hit(tw, xw) * 2 + hit(aw, xa);
-}
-
-/** Anteprima di un pezzo: { url, cover } o null se Deezer non ce l'ha. */
-async function previewOf(t) {
-  const old = player.found.get(t.track_id);
-  if (old && Date.now() - old.at < PREVIEW_TTL) return old.p;
+/** Anteprima di Deezer con la versione giusta: { kind: 'dz', url, cover } o null. */
+async function deezerPreview(t) {
   const art = String(t.artista || '').split(/,|&| feat\.? | ft\.? /i)[0].trim();
   const tit = baseTitle(t.titolo);
-  const qs = [
+  const qs = [...new Set([
     art && `artist:"${qClean(art)}" track:"${qClean(tit)}"`,
     qClean(`${art} ${tit}`),
-  ].filter(Boolean);
-  let best = null;
+    qClean(`${art} ${t.titolo}`),
+  ].filter(Boolean))];
+  const seen = new Map();
   for (const q of qs) {
     // se il telefono non arriva a Deezer direttamente, la ricerca passa dallo script del foglio
-    const r = await deezerJsonp('/search?limit=10&q=' + encodeURIComponent(q)).catch(() => api('dzSearch', { q }).catch(() => { throw new Error('Deezer non raggiungibile'); }));
-    const ok = ((r && r.data) || []).filter((x) => x.preview).map((x) => ({ x, s: dzScore(t, x) }))
-      .filter((c) => c.s >= 1.5).sort((a, b) => b.s - a.s);
-    if (ok.length) { best = ok[0].x; break; }
+    const r = await deezerJsonp('/search?limit=25&q=' + encodeURIComponent(q))
+      .catch(() => api('dzSearch', { q }).catch(() => null));
+    ((r && r.data) || []).filter((x) => x.preview).forEach((x) => {
+      // stesso formato dei video di YouTube, così vale lo stesso punteggio (versione, durata, artista)
+      seen.set(x.id, { x, s: scoreCand(t, { title: x.title, artist: x.artist && x.artist.name, channel: '', dur: x.duration }) });
+    });
+    const best = [...seen.values()].sort((a, b) => b.s - a.s)[0];
+    if (best && best.s >= GOOD) {
+      return { kind: 'dz', url: best.x.preview, cover: (best.x.album && (best.x.album.cover_medium || best.x.album.cover)) || '' };
+    }
   }
-  const p = best ? { url: best.preview, cover: (best.album && (best.album.cover_medium || best.album.cover)) || '' } : null;
-  player.found.set(t.track_id, { p, at: Date.now() });
+  return null;
+}
+
+/** Video YouTube per l'ascolto: quello già scelto per il pezzo, poi quello trovato prima, poi una ricerca. */
+async function youtubePreview(t) {
+  const saved = ytIdOf(t.youtube);
+  if (saved) return { kind: 'yt', id: saved, dur: 0 };
+  const mem = JSON.parse(localStorage.getItem(LS_YT) || '{}');
+  const m = mem[t.track_id];
+  if (m && m.id) return { kind: 'yt', id: m.id, dur: m.dur || 0 };
+  if (m && Date.now() - m.at < 7 * 864e5) return null; // non trovato di recente: niente nuova ricerca per una settimana
+  const [res] = await api('ytSearch', { queries: [ytQuery(t)] });
+  if (res.error) throw new Error(res.error);
+  const best = (res.cands || []).map((x) => ({ x, s: scoreCand(t, x) })).sort((a, b) => b.s - a.s)[0];
+  const ok = best && best.s >= GOOD;
+  mem[t.track_id] = ok ? { id: best.x.id, dur: best.x.dur || 0 } : { at: Date.now() };
+  localStorage.setItem(LS_YT, JSON.stringify(mem));
+  return ok ? { kind: 'yt', id: best.x.id, dur: best.x.dur || 0 } : null;
+}
+
+/** Fonte per un pezzo: Deezer se ha la versione giusta, altrimenti YouTube. null se nessuna delle due. */
+async function previewOf(t, { yt = true } = {}) {
+  const old = player.found.get(t.track_id);
+  if (old && Date.now() - old.at < PREVIEW_TTL && (old.p || !yt)) return old.p;
+  let p = await deezerPreview(t).catch(() => null);
+  let err = '';
+  if (!p && yt) p = await youtubePreview(t).catch((e) => { err = e.message; return null; });
+  if (p || yt) player.found.set(t.track_id, { p, at: Date.now() });
+  if (!p && err) throw new Error(err);
   return p;
 }
 
@@ -1592,22 +1619,67 @@ function audioEl() {
   a.addEventListener('ended', () => skip(1, true));
   a.addEventListener('play', drawPlayer);
   a.addEventListener('pause', drawPlayer);
-  a.addEventListener('timeupdate', () => {
-    const bar = $('#player .pl-prog i');
-    if (bar && a.duration) bar.style.width = `${(a.currentTime / a.duration) * 100}%`;
-  });
-  a.addEventListener('error', () => { if (a.src) skip(1, true); });
+  a.addEventListener('timeupdate', () => { if (player.src && player.src.kind === 'dz') progress(a.currentTime / (a.duration || 30)); });
+  a.addEventListener('error', () => { if (a.src && player.src && player.src.kind === 'dz') skip(1, true); });
   if ('mediaSession' in navigator) {
     const ms = navigator.mediaSession;
     const set = (k, fn) => { try { ms.setActionHandler(k, fn); } catch (e) { /* non supportata */ } };
-    set('play', () => a.play());
-    set('pause', () => a.pause());
+    set('play', () => toggle(true));
+    set('pause', () => toggle(false));
     set('previoustrack', () => skip(-1));
     set('nexttrack', () => skip(1));
     set('stop', stopPlayer);
   }
   return a;
 }
+
+const progress = (f) => { const bar = $('#player .pl-prog i'); if (bar) bar.style.width = `${Math.min(1, Math.max(0, f)) * 100}%`; };
+
+// ---------- player YouTube (IFrame API), nel riquadro sopra la barra
+
+let ytApi = null;
+function loadYtApi() {
+  if (ytApi) return ytApi;
+  ytApi = new Promise((resolve, reject) => {
+    if (window.YT && window.YT.Player) return resolve();
+    window.onYouTubeIframeAPIReady = () => resolve();
+    const s = document.createElement('script');
+    s.src = 'https://www.youtube.com/iframe_api';
+    s.onerror = () => { ytApi = null; reject(new Error('YouTube non raggiungibile')); };
+    document.head.appendChild(s);
+  });
+  return ytApi;
+}
+
+/** Crea (una volta) il player nel riquadro e carica il video id dal secondo start. */
+async function ytPlay(id, start) {
+  await loadYtApi();
+  $('#yt-box').hidden = false;
+  document.body.classList.add('has-yt');
+  const y = player.yt;
+  if (y && y.ready) { y.p.loadVideoById({ videoId: id, startSeconds: start }); return; }
+  player.yt = { ready: false, p: null };
+  await new Promise((resolve) => {
+    player.yt.p = new YT.Player('yt-frame', {
+      width: '100%', height: '100%', videoId: id,
+      playerVars: { start: Math.floor(start), autoplay: 1, playsinline: 1, rel: 0, modestbranding: 1 },
+      events: {
+        onReady: (e) => { player.yt.ready = true; e.target.playVideo(); resolve(); },
+        onStateChange: (e) => { if (e.data === 0) skip(1, true); else drawPlayer(); }, // 0 = finito
+        onError: () => skip(1, true),
+      },
+    });
+  });
+}
+
+function ytStop() {
+  clearInterval(player.ytTimer);
+  if (player.yt && player.yt.ready) player.yt.p.stopVideo();
+  $('#yt-box').hidden = true;
+  document.body.classList.remove('has-yt');
+}
+
+const ytPlaying = () => !!(player.yt && player.yt.ready && player.yt.p.getPlayerState() === 1);
 
 /** Fa partire la lista ids dal pezzo startId. name: da dove viene (crate o All Tunes). */
 function playList(ids, startId, name) {
@@ -1617,12 +1689,15 @@ function playList(ids, startId, name) {
   playAt(player.i);
 }
 
-/** Suona il pezzo in posizione i; se non ha anteprima passa al successivo (auto: senza fermarsi). */
-async function playAt(i, dir = 1, tried = 0) {
+/** Suona il pezzo in posizione i; se non si trova né su Deezer né su YouTube lo dice e passa al successivo. */
+async function playAt(i, dir = 1) {
   const run = ++player.run;
   const a = audioEl();
   player.i = i;
+  player.src = null;
   player.status = 'Cerco l’anteprima…';
+  a.pause();
+  clearInterval(player.ytTimer);
   drawPlayer();
   const t = curTune();
   let p = null, err = '';
@@ -1630,16 +1705,40 @@ async function playAt(i, dir = 1, tried = 0) {
   if (run !== player.run) return; // nel frattempo è stato scelto un altro pezzo
   if (!p) {
     const j = i + dir;
-    if (!err && j >= 0 && j < player.queue.length && tried < 15) return playAt(j, dir, tried + 1);
-    a.pause();
-    player.status = err || (tried ? 'Nessuna anteprima per questi pezzi' : 'Nessuna anteprima su Deezer');
+    if (t) toast(`“${t.titolo}”: ${err || 'non trovato né su Deezer né su YouTube'}`, !!err);
+    if (j >= 0 && j < player.queue.length && !err) return playAt(j, dir);
+    ytStop();
+    player.status = err || 'Non trovato né su Deezer né su YouTube';
     drawPlayer();
     return;
   }
+  player.src = p;
   player.status = '';
-  player.cover = p.cover;
-  a.src = p.url;
-  a.play().catch(() => drawPlayer());
+  if (p.kind === 'dz') {
+    ytStop();
+    a.src = p.url;
+    a.play().catch(() => drawPlayer());
+  } else {
+    a.removeAttribute('src');
+    // 30 secondi da circa un terzo del pezzo, come le anteprime dei negozi (dopo l'intro)
+    const start = p.dur > CLIP * 2 ? Math.round(Math.min(p.dur / 3, p.dur - CLIP - 5)) : 0;
+    p.start = start;
+    try { await ytPlay(p.id, start); } catch (e) { if (run === player.run) { player.status = e.message; drawPlayer(); } return; }
+    if (run !== player.run) return;
+    player.ytTimer = setInterval(() => {
+      const y = player.yt && player.yt.ready && player.yt.p;
+      if (!y || run !== player.run) return clearInterval(player.ytTimer);
+      // per i video già scelti la durata arriva solo dal player: si sposta l'inizio quando la si conosce
+      if (!p.dur && y.getDuration() > CLIP * 2) {
+        p.dur = y.getDuration();
+        p.start = Math.round(Math.min(p.dur / 3, p.dur - CLIP - 5));
+        y.seekTo(p.start, true);
+      }
+      const f = (y.getCurrentTime() - p.start) / CLIP;
+      progress(f);
+      if (f >= 1) { clearInterval(player.ytTimer); skip(1, true); }
+    }, 500);
+  }
   if ('mediaSession' in navigator && window.MediaMetadata) {
     navigator.mediaSession.metadata = new MediaMetadata({
       title: t.titolo, artist: t.artista || '', album: player.name,
@@ -1647,21 +1746,22 @@ async function playAt(i, dir = 1, tried = 0) {
     });
   }
   drawPlayer();
-  // prepara il prossimo: a schermo spento il cambio di pezzo è più rapido
+  // prepara il prossimo su Deezer (senza spendere ricerche YouTube): a schermo spento il cambio è più rapido
   const nx = state.data.tunes.find((x) => x.track_id === player.queue[i + 1]);
-  if (nx) previewOf(nx).catch(() => {});
+  if (nx) previewOf(nx, { yt: false }).catch(() => {});
 }
 
 /** Pezzo successivo (+1) o precedente (−1). Alla fine della lista si ferma. */
 function skip(dir, auto = false) {
   if (!player.queue.length) return;
   const a = audioEl();
-  if (dir < 0 && a.currentTime > 3 && !auto) { a.currentTime = 0; return; } // come i lettori: prima torna all'inizio
   const j = player.i + dir;
-  if (j < 0) { a.currentTime = 0; return; }
+  if (dir < 0 && !auto && player.src && player.src.kind === 'dz' && a.currentTime > 3) { a.currentTime = 0; return; } // prima torna all'inizio
+  if (j < 0) { playAt(player.i); return; }
   if (j >= player.queue.length) {
     a.pause();
-    a.currentTime = 0;
+    ytStop();
+    player.src = null;
     player.status = 'Fine della lista';
     drawPlayer();
     return;
@@ -1669,11 +1769,25 @@ function skip(dir, auto = false) {
   playAt(j, dir);
 }
 
+/** Play (on true), pausa (false) o inverte. */
+function toggle(on) {
+  const s = player.src;
+  if (!s) { playAt(player.i); return; } // fine lista o non trovato: riprova da qui
+  if (s.kind === 'dz') {
+    const a = audioEl();
+    if (on === undefined ? a.paused : on) a.play(); else a.pause();
+  } else if (player.yt && player.yt.ready) {
+    if (on === undefined ? !ytPlaying() : on) player.yt.p.playVideo(); else player.yt.p.pauseVideo();
+  }
+}
+
 function stopPlayer() {
   player.run++;
   if (player.audio) { player.audio.pause(); player.audio.removeAttribute('src'); player.audio.load(); }
+  ytStop();
   player.queue = [];
   player.i = -1;
+  player.src = null;
   if ('mediaSession' in navigator) navigator.mediaSession.metadata = null;
   drawPlayer();
 }
@@ -1684,15 +1798,15 @@ function drawPlayer() {
   const t = player.queue.length ? curTune() : null;
   document.body.classList.toggle('has-player', !!t);
   if (!t) { el.hidden = true; el.innerHTML = ''; return; }
-  const a = audioEl();
-  const playing = !!a.src && !a.paused;
-  // prima la posizione (o l'avviso), poi l'artista: se la riga è lunga si taglia l'artista
-  const sub = player.status || [`${player.i + 1}/${player.queue.length}`, t.artista].filter(Boolean).join(' · ');
+  const s = player.src;
+  const playing = s ? (s.kind === 'dz' ? !audioEl().paused : ytPlaying()) : false;
+  // prima la posizione (o l'avviso) e la fonte, poi l'artista: se la riga è lunga si taglia l'artista
+  const sub = player.status || [`${player.i + 1}/${player.queue.length}`, s.kind === 'dz' ? 'Deezer' : 'YouTube', t.artista].filter(Boolean).join(' · ');
   el.hidden = false;
   el.innerHTML = `
-    <div class="pl-prog"><i style="width:${a.duration ? (a.currentTime / a.duration) * 100 : 0}%"></i></div>
+    <div class="pl-prog"><i></i></div>
     <button class="pl-info" data-p="info" aria-label="Apri il pezzo">
-      ${player.cover && !player.status ? `<img src="${esc(player.cover)}" alt="">` : `<span class="pl-ph">${ic('music')}</span>`}
+      ${s && s.cover ? `<img src="${esc(s.cover)}" alt="">` : `<span class="pl-ph">${ic('music')}</span>`}
       <span class="pl-t"><b>${esc(t.titolo)}</b><span>${esc(sub)}</span></span>
     </button>
     <button class="pl-b" data-p="prev" aria-label="Precedente">${ic('prev')}</button>
@@ -1704,16 +1818,12 @@ function drawPlayer() {
 $('#player').addEventListener('click', (e) => {
   const b = e.target.closest('[data-p]');
   if (!b) return;
-  const a = audioEl();
   const k = b.dataset.p;
   if (k === 'info') { const t = curTune(); if (t) openTuneEditor(t.track_id); }
   else if (k === 'prev') skip(-1);
   else if (k === 'next') skip(1);
   else if (k === 'stop') stopPlayer();
-  else if (k === 'toggle') {
-    if (!a.src || player.status) playAt(player.i); // fine lista o anteprima non trovata: riprova da qui
-    else if (a.paused) a.play(); else a.pause();
-  }
+  else if (k === 'toggle') toggle();
 });
 
 // ------------------------------------------------------------ gesti sulle liste

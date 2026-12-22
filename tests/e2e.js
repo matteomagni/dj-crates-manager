@@ -615,46 +615,81 @@ const server = http.createServer((req, res) => {
       const q = u.searchParams.get('q');
       dzQ.push(q);
       const tit = (q.match(/track:"([^"]+)"/) || [])[1] || '';
-      const data = tit ? [
-        { id: 1, title: 'Altro pezzo', artist: { name: 'Nessuno' }, preview: 'https://cdn-preview.test/x.wav', album: {} },
-        { id: 2, title: tit + ' (Original Mix)', artist: { name: 'Sunshine Band' }, preview: `https://cdn-preview.test/${encodeURIComponent(tit)}.wav`, album: { cover_medium: '' } },
-      ] : [];
+      const pv = (x) => `https://cdn-preview.test/${encodeURIComponent(x)}.wav`;
+      // Slow Jam su Deezer c'è solo dal vivo: versione sbagliata, si passa a YouTube
+      const data = !tit ? [] : tit === 'Slow Jam'
+        ? [{ id: 3, title: 'Slow Jam (Live)', artist: { name: 'Sunshine Band' }, duration: 320, preview: pv('live'), album: {} }]
+        : [
+          { id: 1, title: 'Altro pezzo', artist: { name: 'Nessuno' }, duration: 200, preview: pv('altro'), album: {} },
+          { id: 4, title: tit + ' (Dub)', artist: { name: 'Sunshine Band' }, duration: 300, preview: pv('dub'), album: {} },
+          { id: 2, title: tit, artist: { name: 'Sunshine Band' }, duration: 180, preview: pv(tit), album: { cover_medium: '' } },
+        ];
       route.fulfill({ status: 200, contentType: 'application/javascript', body: `${u.searchParams.get('callback')}(${JSON.stringify({ data })})` });
     };
     await page.route('https://api.deezer.com/**', dz);
     await page.route('https://cdn-preview.test/**', (route) => route.fulfill({ status: 200, contentType: 'audio/wav', body: wav }));
+    // IFrame API di YouTube simulata: il tempo del video corre 20 volte più veloce
+    await page.route('https://www.youtube.com/iframe_api', (route) => route.fulfill({ status: 200, contentType: 'application/javascript', body: `
+      window.ytLoads = [];
+      window.YT = { Player: class {
+        constructor(el, o) {
+          this.o = o; const d = document.getElementById(el); d.className = 'fake-yt'; d.textContent = 'video';
+          this.load(o.videoId, o.playerVars.start || 0);
+          setTimeout(() => o.events.onReady({ target: this }), 50);
+        }
+        load(id, start) { window.ytLoads.push({ id, start }); this.id = id; this.base = start; this.t0 = Date.now(); this.st = 1; }
+        loadVideoById(x) { this.load(x.videoId, x.startSeconds || 0); }
+        playVideo() { if (this.st !== 1) { this.t0 = Date.now(); this.st = 1; } this.o.events.onStateChange({ data: 1 }); }
+        pauseVideo() { this.base = this.getCurrentTime(); this.st = 2; this.o.events.onStateChange({ data: 2 }); }
+        stopVideo() { this.st = 5; }
+        seekTo(t) { this.base = t; this.t0 = Date.now(); }
+        getPlayerState() { return this.st; }
+        getDuration() { return 190; }
+        getCurrentTime() { return this.st === 1 ? this.base + (Date.now() - this.t0) / 50 : this.base; }
+      } };
+      window.onYouTubeIframeAPIReady();` }));
     const t1 = await page.textContent('#list .tune:nth-child(1) .title');
     const t2 = await page.textContent('#list .tune:nth-child(2) .title');
+    check(t1 === 'Slow Jam', `primo pezzo della crate: ${t1}`);
+    const yt0 = ytLog.length;
     await menu(t1, 'Ascolta');
     await page.waitForSelector('#player:not([hidden])');
-    await page.waitForFunction((t) => document.querySelector('#player .pl-t b').textContent === t, t1);
-    check((await page.textContent('#player .pl-t span')).startsWith('1/2 · Sunshine Band'), 'Ascolta: parte il pezzo premuto, con la posizione nella crate');
+    await page.waitForFunction(() => document.querySelector('#player .pl-t span').textContent.includes('YouTube'), null, { timeout: 8000 });
+    check((await page.textContent('#player .pl-t span')).startsWith('1/2 · YouTube · Sunshine Band'), 'su Deezer solo la versione live: niente anteprima sbagliata, si passa a YouTube');
     check(dzQ[0].includes('track:"') && dzQ[0].includes('artist:"'), `cerca su Deezer per artista e titolo: ${dzQ[0]}`);
+    const loads = await page.evaluate(() => window.ytLoads);
+    check(loads[0].id === 'v7slowjamxx', `YouTube: sceglie la versione giusta (7", non il mix intero né la live): ${loads[0].id}`);
+    check(loads[0].start === 63, `YouTube: i 30 secondi partono da un terzo del pezzo (63 s su 3:10), non dall'inizio: ${loads[0].start}`);
+    check(await page.isVisible('#yt-box'), 'YouTube: il video si vede nel riquadro sopra la barra');
+    await shot('41-lettore-youtube');
     await page.waitForFunction((t) => document.querySelector('#player .pl-t b').textContent === t, t2, { timeout: 8000 });
-    check(true, 'finita l\'anteprima passa da solo al pezzo successivo della crate');
+    await page.waitForFunction(() => document.querySelector('#player .pl-t span').textContent.includes('Deezer'));
+    check(true, 'dopo 30 secondi di YouTube passa da solo al pezzo successivo');
+    check(await page.isHidden('#yt-box'), 'con Deezer il riquadro del video sparisce');
+    const src = await page.evaluate(() => player.audio.src);
+    check(src.endsWith(`/${encodeURIComponent(t2)}.wav`), `Deezer: la versione uguale al disco, non il dub né un altro pezzo: ${src}`);
     await page.waitForFunction(() => document.querySelector('#player .pl-t span').textContent.includes('Fine della lista'), null, { timeout: 8000 });
     check(true, 'dopo l\'ultimo pezzo si ferma');
-    const src = await page.evaluate(() => player.audio.src);
-    check(src.includes(encodeURIComponent(t2)), `sceglie il risultato di Deezer con titolo e artista giusti: ${src}`);
     check(await page.locator('#list .tune button').count() === 0, 'con il lettore aperto le righe restano senza bottoni');
     await shot('40-lettore');
     await page.click('#player [data-p=prev]');
-    await page.waitForFunction((t) => document.querySelector('#player .pl-t b').textContent === t, t1);
-    check(true, '⏮ torna al pezzo prima');
+    await page.waitForFunction((t) => document.querySelector('#player .pl-t b').textContent === t && document.querySelector('#player .pl-t span').textContent.includes('YouTube'), t1);
+    check(ytLog.slice(yt0).filter((x) => x.startsWith('search:')).length === 1, 'tornando al pezzo il video già trovato non si cerca di nuovo (le ricerche YouTube sono poche)');
     await page.click('#player [data-p=stop]');
-    check(await page.isHidden('#player'), '✕ chiude il lettore');
+    check(await page.isHidden('#player') && await page.isHidden('#yt-box'), '✕ chiude il lettore e il video');
 
-    // Deezer non raggiungibile dal telefono: la ricerca passa dallo script (che qui non trova anteprime)
+    // Deezer non raggiungibile dal telefono: la ricerca passa dallo script (che qui non trova la versione giusta)
     await page.unroute('https://api.deezer.com/**', dz);
     await page.route('https://api.deezer.com/**', (route) => route.abort());
     await page.evaluate(() => player.found.clear()); // le anteprime già trovate non si cercano di nuovo
     const n0 = fetchLog.length;
     await menu(t2, 'Ascolta');
-    await page.waitForFunction(() => document.querySelector('#player .pl-t span').textContent.includes('Nessuna anteprima'), null, { timeout: 20000 });
+    await page.waitForFunction(() => document.querySelector('#player .pl-t span').textContent.includes('Non trovato'), null, { timeout: 20000 });
     check(fetchLog.slice(n0).some((u) => u.startsWith('https://api.deezer.com/search')), 'senza Deezer diretto la ricerca passa dallo script del foglio');
-    check(true, 'pezzo senza anteprima: lo dice nel lettore');
+    check(true, 'pezzo che non c\'è né su Deezer né su YouTube: lo dice nel lettore');
     await page.click('#player [data-p=stop]');
     await page.unroute('https://api.deezer.com/**');
+    ytLog.splice(yt0); // i controlli delle playlist più avanti contano le ricerche YouTube da qui
   }
 
   await longPress(rowOf('Slow Jam'));
