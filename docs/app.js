@@ -27,6 +27,9 @@ const ICONS = {
   music: '<path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/>',
   crates: '<rect x="2" y="3" width="20" height="5" rx="1"/><path d="M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8M10 12h4"/>',
   settings: '<path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/>',
+  pause: '<rect x="6" y="4.5" width="4" height="15" rx="1" fill="currentColor"/><rect x="14" y="4.5" width="4" height="15" rx="1" fill="currentColor"/>',
+  prev: '<path d="M18 5.5v13a.8.8 0 0 1-1.2.7L8 13a1.2 1.2 0 0 1 0-2l8.8-6.2a.8.8 0 0 1 1.2.7Z" fill="currentColor"/><path d="M6 5v14"/>',
+  next: '<path d="M6 5.5v13a.8.8 0 0 0 1.2.7L16 13a1.2 1.2 0 0 0 0-2L7.2 4.8a.8.8 0 0 0-1.2.7Z" fill="currentColor"/><path d="M18 5v14"/>',
   warn: '<path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z"/><path d="M12 9v4M12 17h.01"/>',
 };
 const ic = (name) => `<svg class="ic ic-${name}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name]}</svg>`;
@@ -1524,6 +1527,195 @@ async function plCreate(m, c, rows, title) {
     <a class="btn primary big" id="pl-open" href="${esc(r.url)}" target="_blank" rel="noopener">Apri su YouTube</a>`;
 }
 
+// ------------------------------------------------------------ ascolto (anteprime Deezer)
+
+/*
+ * Pressione lunga su un pezzo → "Ascolta": parte l'anteprima di 30 secondi di Deezer e poi i pezzi
+ * successivi della lista, nell'ordine in cui si vedono. È un normale file audio, quindi continua anche
+ * con l'app in sottofondo o lo schermo spento, con i comandi nella schermata di blocco.
+ * (YouTube nei browser si ferma a schermo spento senza Premium.)
+ */
+const player = { queue: [], i: -1, name: '', audio: null, found: new Map(), next: null, run: 0 };
+const PREVIEW_TTL = 30 * 60 * 1000; // i link delle anteprime scadono: dopo mezz'ora si cercano di nuovo
+
+/** Chiamata all'API pubblica di Deezer in JSONP (non permette fetch da un altro sito). */
+function deezerJsonp(path) {
+  return new Promise((resolve, reject) => {
+    const cb = 'dz' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+    const s = document.createElement('script');
+    const done = (fn, v) => { clearTimeout(timer); delete window[cb]; s.remove(); fn(v); };
+    const timer = setTimeout(() => done(reject, new Error('Deezer non risponde')), 8000);
+    window[cb] = (j) => done(resolve, j);
+    s.onerror = () => done(reject, new Error('Deezer non raggiungibile'));
+    s.src = `https://api.deezer.com${path}${path.includes('?') ? '&' : '?'}output=jsonp&callback=${cb}`;
+    document.head.appendChild(s);
+  });
+}
+
+/** Quanto un risultato di Deezer somiglia al pezzo: parole del titolo e dell'artista in comune. */
+function dzScore(t, x) {
+  const tw = words(baseTitle(t.titolo)), xw = new Set(words(x.title));
+  const aw = artWords(t), xa = new Set(words(x.artist && x.artist.name));
+  const hit = (ws, set) => (ws.length ? ws.filter((w) => set.has(w)).length / ws.length : 0);
+  return hit(tw, xw) * 2 + hit(aw, xa);
+}
+
+/** Anteprima di un pezzo: { url, cover } o null se Deezer non ce l'ha. */
+async function previewOf(t) {
+  const old = player.found.get(t.track_id);
+  if (old && Date.now() - old.at < PREVIEW_TTL) return old.p;
+  const art = String(t.artista || '').split(/,|&| feat\.? | ft\.? /i)[0].trim();
+  const tit = baseTitle(t.titolo);
+  const qs = [
+    art && `artist:"${qClean(art)}" track:"${qClean(tit)}"`,
+    qClean(`${art} ${tit}`),
+  ].filter(Boolean);
+  let best = null;
+  for (const q of qs) {
+    // se il telefono non arriva a Deezer direttamente, la ricerca passa dallo script del foglio
+    const r = await deezerJsonp('/search?limit=10&q=' + encodeURIComponent(q)).catch(() => api('dzSearch', { q }).catch(() => { throw new Error('Deezer non raggiungibile'); }));
+    const ok = ((r && r.data) || []).filter((x) => x.preview).map((x) => ({ x, s: dzScore(t, x) }))
+      .filter((c) => c.s >= 1.5).sort((a, b) => b.s - a.s);
+    if (ok.length) { best = ok[0].x; break; }
+  }
+  const p = best ? { url: best.preview, cover: (best.album && (best.album.cover_medium || best.album.cover)) || '' } : null;
+  player.found.set(t.track_id, { p, at: Date.now() });
+  return p;
+}
+
+const curTune = () => state.data.tunes.find((t) => t.track_id === player.queue[player.i]);
+
+function audioEl() {
+  if (player.audio) return player.audio;
+  const a = player.audio = new Audio();
+  a.preload = 'auto';
+  a.addEventListener('ended', () => skip(1, true));
+  a.addEventListener('play', drawPlayer);
+  a.addEventListener('pause', drawPlayer);
+  a.addEventListener('timeupdate', () => {
+    const bar = $('#player .pl-prog i');
+    if (bar && a.duration) bar.style.width = `${(a.currentTime / a.duration) * 100}%`;
+  });
+  a.addEventListener('error', () => { if (a.src) skip(1, true); });
+  if ('mediaSession' in navigator) {
+    const ms = navigator.mediaSession;
+    const set = (k, fn) => { try { ms.setActionHandler(k, fn); } catch (e) { /* non supportata */ } };
+    set('play', () => a.play());
+    set('pause', () => a.pause());
+    set('previoustrack', () => skip(-1));
+    set('nexttrack', () => skip(1));
+    set('stop', stopPlayer);
+  }
+  return a;
+}
+
+/** Fa partire la lista ids dal pezzo startId. name: da dove viene (crate o All Tunes). */
+function playList(ids, startId, name) {
+  player.queue = ids;
+  player.name = name;
+  player.i = Math.max(0, ids.indexOf(startId));
+  playAt(player.i);
+}
+
+/** Suona il pezzo in posizione i; se non ha anteprima passa al successivo (auto: senza fermarsi). */
+async function playAt(i, dir = 1, tried = 0) {
+  const run = ++player.run;
+  const a = audioEl();
+  player.i = i;
+  player.status = 'Cerco l’anteprima…';
+  drawPlayer();
+  const t = curTune();
+  let p = null, err = '';
+  try { p = t ? await previewOf(t) : null; } catch (e) { err = e.message; }
+  if (run !== player.run) return; // nel frattempo è stato scelto un altro pezzo
+  if (!p) {
+    const j = i + dir;
+    if (!err && j >= 0 && j < player.queue.length && tried < 15) return playAt(j, dir, tried + 1);
+    a.pause();
+    player.status = err || (tried ? 'Nessuna anteprima per questi pezzi' : 'Nessuna anteprima su Deezer');
+    drawPlayer();
+    return;
+  }
+  player.status = '';
+  player.cover = p.cover;
+  a.src = p.url;
+  a.play().catch(() => drawPlayer());
+  if ('mediaSession' in navigator && window.MediaMetadata) {
+    navigator.mediaSession.metadata = new MediaMetadata({
+      title: t.titolo, artist: t.artista || '', album: player.name,
+      artwork: p.cover ? [{ src: p.cover, sizes: '250x250', type: 'image/jpeg' }] : [],
+    });
+  }
+  drawPlayer();
+  // prepara il prossimo: a schermo spento il cambio di pezzo è più rapido
+  const nx = state.data.tunes.find((x) => x.track_id === player.queue[i + 1]);
+  if (nx) previewOf(nx).catch(() => {});
+}
+
+/** Pezzo successivo (+1) o precedente (−1). Alla fine della lista si ferma. */
+function skip(dir, auto = false) {
+  if (!player.queue.length) return;
+  const a = audioEl();
+  if (dir < 0 && a.currentTime > 3 && !auto) { a.currentTime = 0; return; } // come i lettori: prima torna all'inizio
+  const j = player.i + dir;
+  if (j < 0) { a.currentTime = 0; return; }
+  if (j >= player.queue.length) {
+    a.pause();
+    a.currentTime = 0;
+    player.status = 'Fine della lista';
+    drawPlayer();
+    return;
+  }
+  playAt(j, dir);
+}
+
+function stopPlayer() {
+  player.run++;
+  if (player.audio) { player.audio.pause(); player.audio.removeAttribute('src'); player.audio.load(); }
+  player.queue = [];
+  player.i = -1;
+  if ('mediaSession' in navigator) navigator.mediaSession.metadata = null;
+  drawPlayer();
+}
+
+/** Barra del lettore sopra le schede in basso. */
+function drawPlayer() {
+  const el = $('#player');
+  const t = player.queue.length ? curTune() : null;
+  document.body.classList.toggle('has-player', !!t);
+  if (!t) { el.hidden = true; el.innerHTML = ''; return; }
+  const a = audioEl();
+  const playing = !!a.src && !a.paused;
+  // prima la posizione (o l'avviso), poi l'artista: se la riga è lunga si taglia l'artista
+  const sub = player.status || [`${player.i + 1}/${player.queue.length}`, t.artista].filter(Boolean).join(' · ');
+  el.hidden = false;
+  el.innerHTML = `
+    <div class="pl-prog"><i style="width:${a.duration ? (a.currentTime / a.duration) * 100 : 0}%"></i></div>
+    <button class="pl-info" data-p="info" aria-label="Apri il pezzo">
+      ${player.cover && !player.status ? `<img src="${esc(player.cover)}" alt="">` : `<span class="pl-ph">${ic('music')}</span>`}
+      <span class="pl-t"><b>${esc(t.titolo)}</b><span>${esc(sub)}</span></span>
+    </button>
+    <button class="pl-b" data-p="prev" aria-label="Precedente">${ic('prev')}</button>
+    <button class="pl-b main" data-p="toggle" aria-label="${playing ? 'Pausa' : 'Riproduci'}">${ic(playing ? 'pause' : 'play')}</button>
+    <button class="pl-b" data-p="next" aria-label="Successivo">${ic('next')}</button>
+    <button class="pl-b" data-p="stop" aria-label="Chiudi il lettore">${ic('x')}</button>`;
+}
+
+$('#player').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-p]');
+  if (!b) return;
+  const a = audioEl();
+  const k = b.dataset.p;
+  if (k === 'info') { const t = curTune(); if (t) openTuneEditor(t.track_id); }
+  else if (k === 'prev') skip(-1);
+  else if (k === 'next') skip(1);
+  else if (k === 'stop') stopPlayer();
+  else if (k === 'toggle') {
+    if (!a.src || player.status) playAt(player.i); // fine lista o anteprima non trovata: riprova da qui
+    else if (a.paused) a.play(); else a.pause();
+  }
+});
+
 // ------------------------------------------------------------ gesti sulle liste
 
 /*
@@ -1633,7 +1825,12 @@ function pieceList(root, key, getList, { extra, onExtra, onRow, swipe, actions, 
     });
     gestures($('.tunes', listEl), '.tune', {
       onSwipe: (id) => swipe.run(id),
-      onLong: (id) => tuneMenu(id, actions, () => startSel(key, id, rerender)),
+      onLong: (id) => tuneMenu(id, actions, () => startSel(key, id, rerender), () => {
+        // la coda è la lista come si vede (ricerca, filtri e ordinamento)
+        const st = state.lists[key];
+        const ids = filterSort(getList(), st.q, st.desc, !!(hand && hand.on)).map((t) => t.track_id);
+        playList(ids, id, $('#title').textContent);
+      }),
     });
     return;
   }
@@ -1670,12 +1867,13 @@ function pieceList(root, key, getList, { extra, onExtra, onRow, swipe, actions, 
   upd();
 }
 
-/** Menu della pressione lunga su un pezzo: Seleziona, poi le azioni della lista. */
-function tuneMenu(id, actions, select) {
+/** Menu della pressione lunga su un pezzo: Ascolta, Seleziona, poi le azioni della lista. */
+function tuneMenu(id, actions, select, listen) {
   const t = state.data.tunes.find((x) => x.track_id === id);
   if (!t) return;
   const m = modal(`
     <div class="menu-h"><b>${esc(t.titolo)}</b>${t.artista ? ` <span>– ${esc(t.artista)}</span>` : ''}</div>
+    ${listen ? `<button class="menu-b" data-m="play">${ic('play')}Ascolta</button>` : ''}
     <button class="menu-b" data-m="sel">Seleziona</button>
     ${actions.map((a) => `<button class="menu-b ${a.cls === 'danger' ? 'danger' : ''}" data-m="${a.id}">${a.icon ? ic(a.icon) : ''}${esc(a.label)}</button>`).join('')}
     <button class="menu-b cancel" data-m="cancel">Annulla</button>`, 'menu');
@@ -1684,6 +1882,7 @@ function tuneMenu(id, actions, select) {
     if (!b) return;
     m.close();
     if (b.dataset.m === 'sel') select();
+    else if (b.dataset.m === 'play') listen();
     else { const a = actions.find((x) => x.id === b.dataset.m); if (a) a.run([id]); }
   });
 }
