@@ -780,12 +780,14 @@ function ytPlaylist_(req) {
       keep.forEach(function (k, n) { if (k.videoId === vid) j = n; });
       var res = { kind: 'youtube#video', videoId: vid };
       if (j >= 0) {
-        youtube_().PlaylistItems.update({ id: keep[j].id, snippet: { playlistId: plId, resourceId: res, position: i } }, 'snippet');
+        ytRetry_(function () {
+          youtube_().PlaylistItems.update({ id: keep[j].id, snippet: { playlistId: plId, resourceId: res, position: i } }, 'snippet');
+        });
         var it = keep.splice(j, 1)[0];
         keep.splice(i, 0, it);
         out.moved++;
       } else {
-        var r = youtube_().PlaylistItems.insert({ snippet: { playlistId: plId, resourceId: res, position: i } }, 'snippet');
+        var r = ytInsert_(plId, res, i, i === keep.length);
         keep.splice(i, 0, { id: r.id, videoId: vid });
         out.added++;
       }
@@ -800,6 +802,36 @@ function ytPlaylist_(req) {
     return saveLinks_({ links: req.links || [] });
   });
   return out;
+}
+
+/**
+ * Aggiunge un video alla playlist. In fondo (append) senza indicare la posizione:
+ * su una playlist appena creata YouTube a volte rifiuta "position" (manualSortRequired).
+ */
+function ytInsert_(plId, res, pos, append) {
+  var snippet = { playlistId: plId, resourceId: res };
+  if (!append) snippet.position = pos;
+  try {
+    return ytRetry_(function () { return youtube_().PlaylistItems.insert({ snippet: snippet }, 'snippet'); });
+  } catch (e) {
+    if (append || !/manualSortRequired|position/i.test(String(e.message))) throw e;
+    delete snippet.position; // la playlist non accetta posizioni: lo mette in fondo
+    return ytRetry_(function () { return youtube_().PlaylistItems.insert({ snippet: snippet }, 'snippet'); });
+  }
+}
+
+/**
+ * Riprova le chiamate a YouTube che falliscono per poco: subito dopo la creazione la playlist
+ * può risultare "non trovata" per qualche secondo, e ogni tanto il servizio risponde 409/500/503.
+ */
+function ytRetry_(fn) {
+  for (var t = 0; ; t++) {
+    try { return fn(); } catch (e) {
+      var m = String((e && e.message) || e);
+      if (t >= 4 || /quota/i.test(m) || !/playlistNotFound|not ?found|404|409|SERVICE_UNAVAILABLE|backendError|500|503|internal/i.test(m)) throw e;
+      Utilities.sleep(1000 * (t + 1));
+    }
+  }
 }
 
 function ytPlaylistId_(url) {
