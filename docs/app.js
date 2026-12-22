@@ -1470,7 +1470,7 @@ function plReview(m, c, rows) {
       : `<label class="f">Nome della playlist</label>
         <input type="text" id="pl-name" value="${esc(state.plName || c.nome)}">
         <button class="btn primary big" id="pl-go" ${n ? '' : 'disabled'} style="margin-top:12px">Crea playlist su YouTube (${n})</button>
-        <p class="hint">La playlist è privata e resta collegata alla crate: la prossima volta si aggiorna, senza crearne una nuova.</p>`}
+        <p class="hint">La playlist è non in elenco (la vede solo chi ha il link) e resta collegata alla crate: la prossima volta si aggiorna, senza crearne una nuova.</p>`}
       <p class="hint">I video scelti restano salvati nel foglio (colonna youtube) per la prossima volta.</p>`;
   };
   draw();

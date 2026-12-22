@@ -804,7 +804,7 @@ function ytPlaylist_(req) {
     try {
       plId = youtube_().Playlists.insert({
         snippet: { title: String(req.title || 'Crate').slice(0, 150), description: String(req.description || '').slice(0, 4900) },
-        status: { privacyStatus: 'private' },
+        status: { privacyStatus: 'unlisted' }, // non in elenco: le playlist private a volte restavano vuote
       }, 'snippet,status').id;
     } catch (e) {
       if (/YouTube non attivo/.test(String(e.message))) throw e;

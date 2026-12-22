@@ -179,7 +179,7 @@ Dopo l'aggiornamento di `Code.gs` la colonna `avvisi` e il tab `Parole` (con l'e
 
 ### Playlist su YouTube
 In ogni crate, **Crea** accanto al logo YouTube: per ogni pezzo l'app cerca la versione del tuo disco
-e ti mostra cosa ha trovato prima di creare la playlist (privata, nell'ordine della crate, sul tuo account YouTube).
+e ti mostra cosa ha trovato prima di creare la playlist (non in elenco: la vede solo chi ha il link; nell'ordine della crate, sul tuo account YouTube).
 
 Come sceglie la versione:
 - titolo e artista devono corrispondere;
