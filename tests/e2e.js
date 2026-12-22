@@ -138,6 +138,7 @@ const ytVideos = {
 };
 const ytPL = []; // la playlist "su YouTube"
 ytPL.n = 0;
+ytPL.slow = 10; // la prima playlist ci mette molto a diventare "visibile" su YouTube
 const ytNow = () => ytPL.map((x) => x.videoId).join(',');
 const YouTube = {
   Search: { list(part, o) {
@@ -150,12 +151,12 @@ const YouTube = {
     ytLog.push('videos:' + o.id);
     return { items: o.id.split(',').filter((id) => ytVideos[id]).map((id) => ({ id, snippet: { title: ytVideos[id].t, channelTitle: ytVideos[id].ch, publishedAt: '2015-01-01T00:00:00Z', description: ytVideos[id].desc || '' }, contentDetails: { duration: ytVideos[id].d, definition: ytVideos[id].hd ? 'hd' : 'sd', licensedContent: !!ytVideos[id].desc } })) };
   } },
-  Playlists: { insert(r) { ytLog.push('playlist:' + r.snippet.title + ':' + r.status.privacyStatus); ytPL.length = 0; ytPL.gone = false; ytPL.fresh = true; ytPL.notYet = true; return { id: 'PLtest' + (++ytPL.n) }; } },
+  Playlists: { insert(r) { ytLog.push('playlist:' + r.snippet.title + ':' + r.status.privacyStatus); ytPL.length = 0; ytPL.gone = false; ytPL.fresh = true; ytPL.notYet = ytPL.slow || 1; return { id: 'PLtest' + (++ytPL.n) }; } },
   PlaylistItems: {
     insert(r) {
       // come YouTube vero: subito dopo la creazione la playlist risulta "non trovata" una volta,
       // e una playlist nuova rifiuta la posizione esplicita
-      if (ytPL.notYet) { ytPL.notYet = false; throw new Error('GoogleJsonResponseException: playlistNotFound (404)'); }
+      if (ytPL.notYet > 0) { ytPL.notYet--; throw new Error('API call to youtube.playlistItems.insert failed with error: The playlist identified with the request\'s playlistId parameter cannot be found.'); }
       if (ytPL.fresh && r.snippet.position != null) throw new Error('GoogleJsonResponseException: manualSortRequired');
       ytLog.push('item:' + r.snippet.resourceId.videoId);
       const it = { id: 'it' + (++ytPL.n), videoId: r.snippet.resourceId.videoId };
@@ -163,6 +164,7 @@ const YouTube = {
       return { id: it.id };
     },
     list(part, o) {
+      if (ytPL.notYet > 0) { ytPL.notYet--; throw new Error('API call to youtube.playlistItems.list failed with error: Playlist not found'); }
       ytPL.fresh = false;
       if (ytPL.gone) throw new Error('GoogleJsonResponseException: playlistNotFound (404)');
       return { items: ytPL.map((x) => ({ id: x.id, snippet: { resourceId: { videoId: x.videoId } } })) };
@@ -848,6 +850,8 @@ const server = http.createServer((req, res) => {
   await shot('14-playlist-creata');
   check(ytLog.includes('playlist:Sabato 21/12:unlisted') && JSON.stringify(ytLog.filter((x) => x.startsWith('item:'))) === '["item:v8slowjamxx","item:v4nightfeve","item:v2lovetrain"]', 'playlist YouTube non in elenco con i video nell\'ordine della crate');
   check((await page.getAttribute('#pl-open', 'href')) === 'https://www.youtube.com/playlist?list=PLtest1', 'link alla playlist YouTube');
+  check(ytLog.filter((x) => x.startsWith('playlist:')).length === 1 && ytNow() === 'v8slowjamxx,v4nightfeve,v2lovetrain', 'anche se YouTube rifiuta i video per un po\' dopo la creazione, la prima volta la playlist si riempie (senza crearne un\'altra)');
+  ytPL.slow = 1;
   check(JSON.parse(await page.evaluate(() => localStorage.getItem('cd.data'))).tunes.filter((t) => t.youtube).length === 3, 'video scelti salvati nel foglio');
   await page.click('.modal [data-a=cancel]');
   await page.waitForSelector('#pl-yt:not([hidden])');

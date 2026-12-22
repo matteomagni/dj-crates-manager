@@ -1508,14 +1508,22 @@ async function plCreate(m, c, rows, title) {
   const chosen = rows.filter((r) => r.pick >= 0).map((r) => ({ t: r.t, x: r.cands[r.pick] }));
   const linked = !!c.youtube_playlist;
   busy(linked ? 'Aggiorno la playlist su YouTube…' : 'Creo la playlist su YouTube…');
+  const req = {
+    crate_id: c.crate_id, title, description: `Dalla crate “${c.nome}” di DJ Crates Manager`,
+    ids: chosen.map((x) => x.x.id),
+    // ricorda i video scelti per ogni pezzo
+    links: chosen.filter((x) => x.x.url !== x.t.youtube).map((x) => ({ track_id: x.t.track_id, youtube: x.x.url })),
+  };
   let r;
   try {
-    r = await api('ytPlaylist', {
-      crate_id: c.crate_id, title, description: `Dalla crate “${c.nome}” di DJ Crates Manager`,
-      ids: chosen.map((x) => x.x.id),
-      // ricorda i video scelti per ogni pezzo
-      links: chosen.filter((x) => x.x.url !== x.t.youtube).map((x) => ({ track_id: x.t.track_id, youtube: x.x.url })),
-    });
+    r = await api('ytPlaylist', req);
+    // appena creata, YouTube a volte rifiuta i video per un po': si aspetta e si completa la stessa playlist
+    for (let k = 0; k < 2 && r.created && r.error && !/Quota/.test(r.error) && r.added < r.total; k++) {
+      busy('Completo la playlist su YouTube…');
+      await new Promise((ok) => setTimeout(ok, 5000));
+      const r2 = await api('ytPlaylist', { ...req, links: [], fresh: true });
+      r = { ...r2, created: true, added: r.added + r2.added };
+    }
   } finally { busy(false); }
   setData(r.data);
   state.plName = '';
