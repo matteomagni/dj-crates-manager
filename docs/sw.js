@@ -1,5 +1,5 @@
 // Service worker: l'app si apre anche senza rete (i dati sono già sul telefono).
-const CACHE = 'dj-crates-manager-v11';
+const CACHE = 'dj-crates-manager-v12';
 const FILES = ['./', './index.html', './app.js', './styles.css', './manifest.webmanifest', './icon-192.png', './icon-512.png'];
 
 self.addEventListener('install', (e) => {

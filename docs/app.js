@@ -6,6 +6,33 @@ const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) =>
   ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
+/**
+ * Icone flat, tutte dello stesso disegno (tratto 2px su griglia 24, angoli arrotondati) e del colore del testo.
+ * Al posto delle emoji e dei simboli unicode, che su ogni telefono escono diversi (🗑 a colori, ✎ in un altro font…).
+ */
+const ICONS = {
+  back: '<path d="m15 18-6-6 6-6"/>',
+  left: '<path d="M19 12H5M12 19l-7-7 7-7"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  x: '<path d="M18 6 6 18M6 6l12 12"/>',
+  check: '<path d="M20 6 9 17l-5-5"/>',
+  up: '<path d="M12 19V5M5 12l7-7 7 7"/>',
+  down: '<path d="M12 5v14M19 12l-7 7-7-7"/>',
+  edit: '<path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/>',
+  trash: '<path d="M3 6h18M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M10 11v6M14 11v6"/>',
+  lock: '<rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
+  unlock: '<rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 7.75-1.4"/>',
+  grip: '<g fill="currentColor" stroke="none"><circle cx="9" cy="6" r="1.6"/><circle cx="15" cy="6" r="1.6"/><circle cx="9" cy="12" r="1.6"/><circle cx="15" cy="12" r="1.6"/><circle cx="9" cy="18" r="1.6"/><circle cx="15" cy="18" r="1.6"/></g>',
+  play: '<path d="M7 4.5v15a1 1 0 0 0 1.5.86l12-7.5a1 1 0 0 0 0-1.72l-12-7.5A1 1 0 0 0 7 4.5Z" fill="currentColor"/>',
+  disc: '<circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="3"/><path d="M12 12h.01"/>',
+  scan: '<path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2M7 8v8M10.5 8v8M14 8v8M17 8v8"/>',
+  music: '<path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/>',
+  crates: '<rect x="2" y="3" width="20" height="5" rx="1"/><path d="M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8M10 12h4"/>',
+  settings: '<path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/>',
+  warn: '<path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z"/><path d="M12 9v4M12 17h.01"/>',
+};
+const ic = (name) => `<svg class="ic ic-${name}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name]}</svg>`;
+
 const LS_CFG = 'cd.cfg';
 const LS_DATA = 'cd.data';
 const EMPTY = { tunes: [], discs: [], crates: [], manual: [], words: [] };
@@ -204,7 +231,7 @@ function genreFilter(root, key, getList, onChange) {
   const genres = () => [...new Set(getList().flatMap(gt))].sort((a, b) => a.localeCompare(b));
   [...gsel].forEach((g) => { if (!genres().includes(g)) gsel.delete(g); });
   const draw = () => {
-    root.innerHTML = (gsel.size ? '<button class="chip gf clear" data-g="">✕ tutti</button>' : '')
+    root.innerHTML = (gsel.size ? `<button class="chip gf clear" data-g="">${ic('x')}tutti</button>` : '')
       + genres().map((g) => `<button class="chip gf ${gsel.has(g) ? 'on' : ''}" data-g="${esc(g)}">${esc(g)}</button>`).join('');
   };
   draw();
@@ -283,7 +310,7 @@ document.addEventListener('change', (e) => {
 
 /** Avvisi sul testo (violenza, omofobia, volgare): etichette rosse nella riga del pezzo. */
 function warnTags(avvisi) {
-  return splitG(avvisi).map((a) => `<span class="tag warn">⚠ ${esc(a)}</span>`).join('');
+  return splitG(avvisi).map((a) => `<span class="tag warn">${ic('warn')}${esc(a)}</span>`).join('');
 }
 
 // ------------------------------------------------------------ testi: elenco di parole
@@ -380,7 +407,7 @@ function lyricBox(t) {
   const warn = splitG(t.avvisi);
   if (warn.length) {
     return `<div class="lyr warn"><button class="flag" data-lyr-open>
-        <b>⚠ Possibile: ${esc(warn.join(', '))}</b><span>Leggi il testo</span></button>
+        <b>${ic('warn')}Possibile: ${esc(warn.join(', '))}</b><span>Leggi il testo</span></button>
       <button class="btn small" data-lyr-x>Ignora</button></div>`;
   }
   const ignored = (r.avvisi || []).length;
@@ -421,9 +448,9 @@ function openLyrics(t, r, actions = []) {
   const cnt = WORD_CATS.filter((c) => j.by[c.k].n)
     .map((c) => `<span class="chip m-${c.k}">${c.label} ${j.by[c.k].n}</span>`).join('');
   const sugg = r.metodo === 'Claude'
-    ? `<b>Claude:</b> ${(r.avvisi || []).length ? '⚠ ' + esc(r.avvisi.join(', ')) : 'nessun avviso'}${r.conscious ? ' · conscious' : ''}${r.motivo ? `<br>${esc(r.motivo)}` : ''}`
+    ? `<b>Claude:</b> ${(r.avvisi || []).length ? ic('warn') + esc(r.avvisi.join(', ')) : 'nessun avviso'}${r.conscious ? ' · conscious' : ''}${r.motivo ? `<br>${esc(r.motivo)}` : ''}`
     : j.avvisi.length
-      ? `<b>⚠ Possibile: ${esc(j.avvisi.join(', '))}</b><br>È un suggerimento dell'elenco di parole: leggi il testo e decidi tu.`
+      ? `<b>${ic('warn')}Possibile: ${esc(j.avvisi.join(', '))}</b><br>È un suggerimento dell'elenco di parole: leggi il testo e decidi tu.`
       : `Nessun avviso dall'elenco di parole${j.conscious ? ' · <b class="ok">conscious</b>' : ''}.`;
   const m = modal(`
     <h2>${esc(t.titolo)}</h2>
@@ -489,8 +516,8 @@ function mountList(root, key, getList, { extra, onRow, onExtra, emptyMsg, hand, 
   root.innerHTML = `
     <div class="toolbar ${hand && !fixed ? 'with-hand' : ''}">
       <input type="search" placeholder="Cerca titolo, artista, genere…" value="${esc(st.q)}" aria-label="Cerca">
-      <button class="btn sort" aria-label="Ordina per BPM" ${on ? 'disabled title="Ordine a mano: apri il lucchetto per ordinare per BPM"' : ''}>BPM ${on ? '' : st.desc ? '↓' : '↑'}</button>
-      ${hand && !fixed ? `<button class="btn lock ${on ? 'on' : ''}" aria-pressed="${on}" title="${on ? 'Ordine a mano bloccato: tocca per tornare ai BPM' : 'Ordina a mano'}" aria-label="${on ? 'Ordine a mano bloccato: tocca per tornare ai BPM' : 'Ordina a mano'}">${on ? '🔒' : '🔓'}</button>` : ''}
+      <button class="btn sort" aria-label="Ordina per BPM" ${on ? 'disabled title="Ordine a mano: apri il lucchetto per ordinare per BPM"' : ''}>BPM${on ? '' : ic(st.desc ? 'down' : 'up')}</button>
+      ${hand && !fixed ? `<button class="btn lock ${on ? 'on' : ''}" aria-pressed="${on}" title="${on ? 'Ordine a mano bloccato: tocca per tornare ai BPM' : 'Ordina a mano'}" aria-label="${on ? 'Ordine a mano bloccato: tocca per tornare ai BPM' : 'Ordina a mano'}">${ic(on ? 'lock' : 'unlock')}</button>` : ''}
     </div>
     <p class="count" hidden></p>
     <ul class="tunes ${on ? 'by-hand' : ''}"></ul>`;
@@ -505,7 +532,7 @@ function mountList(root, key, getList, { extra, onRow, onExtra, emptyMsg, hand, 
     $('.count', root).textContent = why;
     $('.count', root).hidden = !why;
     if (onCount) onCount(list.length);
-    const grip = canMove ? '<button class="grip" data-act="grip" aria-label="Sposta" tabindex="-1">⠿</button>' : '';
+    const grip = canMove ? '<button class="grip" data-act="grip" aria-label="Sposta" tabindex="-1">' + ic('grip') + '</button>' : '';
     ul.innerHTML = list.length
       ? list.map((t) => tuneRow(t, (extra ? extra(t) : '') + grip)).join('')
       : `<li class="empty">${esc(st.q ? 'Nessun pezzo corrisponde alla ricerca' : (emptyMsg || 'Nessun pezzo'))}</li>`;
@@ -514,7 +541,7 @@ function mountList(root, key, getList, { extra, onRow, onExtra, emptyMsg, hand, 
   $('.sort', root).addEventListener('click', (e) => {
     if (on) return;
     st.desc = !st.desc;
-    e.currentTarget.textContent = 'BPM ' + (st.desc ? '↓' : '↑');
+    e.currentTarget.innerHTML = 'BPM' + ic(st.desc ? 'down' : 'up');
     draw();
   });
   if (hand && !fixed) $('.lock', root).addEventListener('click', () => hand.toggle());
@@ -776,8 +803,8 @@ function openAddFromHere() {
   // in una crate manuale il + offre anche i pezzi già in collezione
   const m = modal(`
     <div class="menu-h"><b>Aggiungi a “${esc(c.nome)}”</b></div>
-    <button class="menu-b" data-m="disc">◉ Aggiungi un disco</button>
-    <button class="menu-b" data-m="pick" id="add">♪ Scegli pezzi da All Tunes</button>
+    <button class="menu-b" data-m="disc">${ic('disc')}Aggiungi un disco</button>
+    <button class="menu-b" data-m="pick" id="add">${ic('music')}Scegli pezzi da All Tunes</button>
     <button class="menu-b cancel" data-m="cancel">Annulla</button>`, 'menu');
   m.el.addEventListener('click', (e) => {
     const b = e.target.closest('[data-m]');
@@ -869,7 +896,7 @@ function renderScan() {
       <div class="grow">Aggiungi a <b>${esc(c.nome)}</b><br><span class="hint">${manual
         ? 'i pezzi salvati vanno in All Tunes e in questa crate'
         : `i pezzi salvati vanno in All Tunes; nella crate entrano quelli con ${esc(ruleText(c))}${adds.length ? ` (se manca aggiungo ${esc(adds.join(', '))})` : ''}`}</span></div>
-      <button class="btn small" id="ctx-x" aria-label="Non aggiungere alla crate">✕</button>
+      <button class="btn small" id="ctx-x" aria-label="Non aggiungere alla crate">${ic('x')}</button>
     </div>`);
   $('#ctx-x').addEventListener('click', () => {
     const f = state.flow;
@@ -889,7 +916,7 @@ function renderScanStep() {
   if (f.step === 'search' || (f.step === 'results' && !f.results)) {
     const ph = { barcode: 'Codice a barre (es. 5099749442726)', catno: 'N° di catalogo (es. PRL 12345)', text: 'Artista e titolo' };
     v.innerHTML = `
-      <button class="btn primary big" id="scan">◉ Scansiona il codice a barre</button>
+      <button class="btn primary big" id="scan">${ic('scan')}Scansiona il codice a barre</button>
       <h3>Oppure cerca</h3>
       <div class="seg" id="mode">
         <button data-m="barcode">Codice</button><button data-m="catno">N° catalogo</button><button data-m="text">Testo</button>
@@ -915,7 +942,7 @@ function renderScanStep() {
   if (f.step === 'results') {
     v.innerHTML = `
       <div class="row" style="margin-bottom:12px">
-        <button class="btn small" id="back">← Nuova ricerca</button>
+        <button class="btn small" id="back">${ic('left')}Nuova ricerca</button>
         <span class="hint grow">“${esc(f.value)}”</span>
       </div>
       ${f.results.length ? `<p class="hint">${f.results.length} stampe trovate: scegli la tua.</p>
@@ -938,7 +965,7 @@ function renderScanStep() {
     const inCrate = new Set(c ? crateTunes(c).map((t) => t.track_id) : []);
     v.innerHTML = `
       <div class="row" style="margin-bottom:12px">
-        <button class="btn small" id="back">← Indietro</button>
+        <button class="btn small" id="back">${ic('left')}Indietro</button>
       </div>
       <div class="release-head">
         ${rel.copertina ? `<img src="${esc(rel.copertina)}" alt="">` : '<div class="thumb-ph" style="width:96px;height:96px"></div>'}
@@ -954,12 +981,12 @@ function renderScanStep() {
         // partendo da una crate manuale, un pezzo già in All Tunes si può mettere nella crate
         const lock = has && !(c && c.tipo === 'manuale' && !here);
         const sel = f.selected.includes(i);
-        const badge = here ? '✓ già in questa crate' : has && !lock ? '✓ già in All Tunes: va solo nella crate' : has ? '✓ già in All Tunes' : '';
+        const badge = here ? 'già in questa crate' : has && !lock ? 'già in All Tunes: va solo nella crate' : has ? 'già in All Tunes' : '';
         return `<li class="${lock ? 'has' : ''} ${sel ? 'sel' : ''}">
           <input type="checkbox" data-i="${i}" ${sel ? 'checked' : ''} ${lock ? 'disabled' : ''} aria-label="Seleziona ${esc(t.titolo)}">
           <span class="pos">${esc(t.posizione)}</span>
           <span class="tt">${esc(t.titolo)}${t.artista !== rel.artista ? `<br><span class="dur">${esc(t.artista)}</span>` : ''}
-            ${badge ? `<br><span class="badge">${badge}</span>` : ''}</span>
+            ${badge ? `<br><span class="badge">${ic('check')}${badge}</span>` : ''}</span>
           <span class="dur">${esc(t.durata)}</span></li>`;
       }).join('')}</ul>
       <button class="btn primary big" id="next" ${f.selected.length ? '' : 'disabled'}>Avanti (${f.selected.length})</button>`;
@@ -986,7 +1013,7 @@ function renderScanStep() {
   if (f.step === 'review') {
     v.innerHTML = `
       <div class="row" style="margin-bottom:12px">
-        <button class="btn small" id="back">← Selezione</button>
+        <button class="btn small" id="back">${ic('left')}Selezione</button>
         <span class="hint grow">${esc(f.release.artista)} – ${esc(f.release.titolo)}</span>
       </div>
       <div class="review">${f.review.map((t, i) => `
@@ -1418,7 +1445,7 @@ function plReview(m, c, rows) {
     const n = rows.filter((r) => r.pick >= 0).length;
     body.innerHTML = `
       <p class="hint">★ = versione molto probabile. Controlla le righe gialle: lì non ho trovato una versione sicura.
-        Tocca ▶ per ascoltare.</p>
+        Tocca ${ic('play')} per ascoltare.</p>
       <ul class="pl-rows">${rows.map((r, i) => {
         const x = r.cands[r.pick];
         const warn = r.pick < 0 || (!r.saved && x.score < GOOD + 30);
@@ -1430,7 +1457,7 @@ function plReview(m, c, rows) {
             <select class="grow" aria-label="Versione per ${esc(r.t.titolo)}">${r.cands.map((x, k) => opt(x, k, r)).join('')}
               <option value="-1" ${r.pick < 0 ? 'selected' : ''}>${r.cands.length ? '— non mettere —' : (r.err ? '— ' + esc(r.err) + ' —' : '— non trovato —')}</option>
               <option value="-2">Incolla un link YouTube…</option></select>
-            ${x ? `<a class="btn small" href="${esc(x.url)}" target="_blank" rel="noopener" aria-label="Ascolta">▶</a>` : ''}
+            ${x ? `<a class="btn small" href="${esc(x.url)}" target="_blank" rel="noopener" aria-label="Ascolta">${ic('play')}</a>` : ''}
           </div>${r.pasting ? `<div class="row pl-paste"><input type="url" class="grow" placeholder="https://www.youtube.com/watch?v=…" aria-label="Link YouTube">
               <button class="btn small" data-paste>Usa</button></div>` : ''}
           ${r.manual && r.pick === 0 ? '<div class="r">scelto da te</div>' : r.saved && r.pick === 0 ? '<div class="r">scelta salvata l\'ultima volta</div>' : ''}</li>`;
@@ -1599,7 +1626,7 @@ function pieceList(root, key, getList, { extra, onExtra, onRow, swipe, actions, 
         <span class="hint grow" id="sel-n"></span>
         <button class="btn small" id="sel-off">Fine</button></div>` : ''}
     <div class="piece-list"></div>
-    ${sel ? `<div class="sel-bar">${actions.map((a) => `<button class="btn ${a.cls || ''}" data-sa="${a.id}" disabled>${esc(a.label)}</button>`).join('')}</div>` : ''}`;
+    ${sel ? `<div class="sel-bar">${actions.map((a) => `<button class="btn ${a.cls || ''}" data-sa="${a.id}" disabled>${a.icon ? ic(a.icon) : ''}${esc(a.label)}</button>`).join('')}</div>` : ''}`;
   const listEl = $('.piece-list', root);
   if (!sel) {
     mountList(listEl, key, getList, {
@@ -1616,7 +1643,7 @@ function pieceList(root, key, getList, { extra, onExtra, onRow, swipe, actions, 
     actions.forEach((a) => {
       const b = $(`[data-sa="${a.id}"]`, root);
       b.disabled = !sel.size;
-      b.textContent = `${a.label} (${sel.size})`;
+      b.innerHTML = `${a.icon ? ic(a.icon) : ''}${esc(a.label)} (${sel.size})`;
     });
   };
   const toggle = (tid, on) => { if (on) sel.add(tid); else sel.delete(tid); upd(); };
@@ -1651,7 +1678,7 @@ function tuneMenu(id, actions, select) {
   const m = modal(`
     <div class="menu-h"><b>${esc(t.titolo)}</b>${t.artista ? ` <span>– ${esc(t.artista)}</span>` : ''}</div>
     <button class="menu-b" data-m="sel">Seleziona</button>
-    ${actions.map((a) => `<button class="menu-b ${a.cls === 'danger' ? 'danger' : ''}" data-m="${a.id}">${esc(a.label)}</button>`).join('')}
+    ${actions.map((a) => `<button class="menu-b ${a.cls === 'danger' ? 'danger' : ''}" data-m="${a.id}">${a.icon ? ic(a.icon) : ''}${esc(a.label)}</button>`).join('')}
     <button class="menu-b cancel" data-m="cancel">Annulla</button>`, 'menu');
   m.el.addEventListener('click', (e) => {
     const b = e.target.closest('[data-m]');
@@ -1735,7 +1762,7 @@ async function checkLyrics(ids, after) {
   });
   const found = rows.filter((x) => x.r.stato === 'trovato').length;
   const nChanged = rows.filter((x) => x.changed).length;
-  const chip = (a) => splitG(a).map((w) => `<span class="chip m-${esc(w)}">⚠ ${esc(w)}</span>`).join('') || '<span class="hint">nessun avviso</span>';
+  const chip = (a) => splitG(a).map((w) => `<span class="chip m-${esc(w)}">${ic('warn')}${esc(w)}</span>`).join('') || '<span class="hint">nessun avviso</span>';
   const m = modal(`
     <h2>Controllo dei testi</h2>
     <p class="hint">${found} testi trovati su ${rows.length}${nChanged ? ` · ${nChanged} da aggiornare: spunta quelli da applicare` : ' · niente da cambiare'}.
@@ -1796,7 +1823,7 @@ function renderTunes() {
     swipe: { run: (id) => deleteTunes([id], again) },
     actions: [
       { id: 'add', label: 'Aggiungi a crate', cls: 'primary', run: (ids) => openAddToCrate(ids, () => { endSel(); again(); }) },
-      { id: 'lyr', label: '⚠ Testi', run: (ids) => safe(() => checkLyrics(ids, () => { endSel(); again(); })) },
+      { id: 'lyr', icon: 'warn', label: 'Testi', run: (ids) => safe(() => checkLyrics(ids, () => { endSel(); again(); })) },
       { id: 'del', label: 'Elimina', cls: 'danger', run: (ids) => deleteTunes(ids, again) },
     ],
     emptyMsg: 'Ancora nessun pezzo: aggiungi il primo disco dalla scheda Aggiungi',
@@ -1987,8 +2014,8 @@ function renderCrate(id) {
   const total = crateTunes(c).length;
   setTitle(c.nome, {
     sub: `${nPezzi(total)} · ${kind}`, back: '#crates',
-    acts: `<button class="hbtn box" id="edit" aria-label="Modifica crate" title="Modifica crate">✎</button>
-      <button class="hbtn box danger" id="del" aria-label="Elimina crate" title="Elimina crate">🗑</button>`,
+    acts: `<button class="hbtn box" id="edit" aria-label="Modifica crate" title="Modifica crate">${ic('edit')}</button>
+      <button class="hbtn box danger" id="del" aria-label="Elimina crate" title="Elimina crate">${ic('trash')}</button>`,
   });
   const v = $('#view');
   v.innerHTML = `
@@ -2020,7 +2047,7 @@ function renderCrate(id) {
     const full = parts([`${st.added} da aggiungere`, `${st.removed} da togliere`]);
     // una cosa sola: per esteso; di più: +2 · −1, per stare nella riga
     const why = full.includes(' · ') ? parts([`+${st.added}`, `−${st.removed}`]) : full;
-    el.textContent = [st.ok ? '✓ sincronizzata' : '', why].filter(Boolean).join(' · ');
+    el.innerHTML = (st.ok ? ic('check') : '') + esc([st.ok ? 'sincronizzata' : '', why].filter(Boolean).join(' · '));
     el.title = full;
     el.classList.toggle('ok', st.ok);
     el.hidden = false;
@@ -2035,7 +2062,7 @@ function renderCrate(id) {
     swipe: { run: (tid) => (manual ? removeFromCrate(c, [tid], again) : deleteTunes([tid], again)) },
     actions: [
       { id: 'add', label: 'Aggiungi a crate', cls: 'primary', run: (ids) => openAddToCrate(ids, () => { endSel(); again(); }) },
-      { id: 'lyr', label: '⚠ Testi', run: (ids) => safe(() => checkLyrics(ids, () => { endSel(); again(); })) },
+      { id: 'lyr', icon: 'warn', label: 'Testi', run: (ids) => safe(() => checkLyrics(ids, () => { endSel(); again(); })) },
       manual
         ? { id: 'del', label: 'Togli dalla crate', cls: 'danger', run: (ids) => removeFromCrate(c, ids, again) }
         : { id: 'del', label: 'Elimina', cls: 'danger', run: (ids) => deleteTunes(ids, again) },
@@ -2068,7 +2095,7 @@ function handOrder(c, again) {
         const st = state.lists['crate:' + c.crate_id] || {};
         const start = c.ordine ? crateOrdered({ ...c, ordinamento: 'mano' }) : filterSort(crateTunes(c), '', !!st.desc);
         await write('setCrateOrder', { crate_id: c.crate_id, ordinamento: 'mano', ordine: start.map((t) => t.track_id) }, 'Blocco l\'ordine…');
-        toast('Ordine bloccato: trascina ⠿ per spostare i pezzi');
+        toast('Ordine bloccato: trascina la maniglia a destra per spostare i pezzi');
       }
       again();
     }),
@@ -2139,7 +2166,7 @@ function renderSettings() {
       </div>
       <button class="btn primary big" id="save">Salva e collega</button>
       <button class="btn" id="reload" style="width:100%">Ricarica i dati dal foglio</button>
-      <button class="btn" id="words" style="width:100%">⚠ Parole da segnalare nei testi (${(d.words || []).length})</button>
+      <button class="btn" id="words" style="width:100%">${ic('warn')}Parole da segnalare nei testi (${(d.words || []).length})</button>
       <p class="hint">In archivio: ${d.discs.length} dischi, ${d.tunes.length} pezzi, ${d.crates.length} crate.
         I dati restano anche sul telefono, così le crate si consultano senza rete.</p>
     </div>`;
@@ -2173,16 +2200,16 @@ function renderWords() {
   const v = $('#view');
   v.innerHTML = `
     <div class="row" style="margin-bottom:12px">
-      <button class="btn small" id="back">← Impostazioni</button>
+      <button class="btn small" id="back">${ic('left')}Impostazioni</button>
       ${dirty ? '<span class="hint grow" style="color:var(--accent)">Modifiche non salvate</span>' : ''}
     </div>
-    <p class="hint">Quando aggiungi un disco l'app cerca queste parole nel testo di ogni pezzo e mette un ⚠:
-      è solo un suggerimento, dal ⚠ apri il testo completo e decidi tu.
+    <p class="hint">Quando aggiungi un disco l'app cerca queste parole nel testo di ogni pezzo e mette un ${ic('warn')}:
+      è solo un suggerimento, dal ${ic('warn')} apri il testo completo e decidi tu.
       <b>*</b> vuol dire qualsiasi finale (<i>kill*</i> trova kill, killer, killing); spazi e trattini sono uguali.</p>
     ${WORD_CATS.map((c) => `<section class="wcat" data-c="${c.k}">
       <h3><span class="dot m-${c.k}"></span>${c.label} <span class="rule">· ${c.rule}</span></h3>
       <div class="chips">${draft.filter((w) => w.categoria === c.k).map((w) =>
-        `<span class="chip w m-${c.k}">${esc(w.parola)}<button data-del="${esc(w.parola)}" aria-label="Togli ${esc(w.parola)}">✕</button></span>`).join('') || '<span class="hint">nessuna parola</span>'}</div>
+        `<span class="chip w m-${c.k}">${esc(w.parola)}<button data-del="${esc(w.parola)}" aria-label="Togli ${esc(w.parola)}">${ic('x')}</button></span>`).join('') || '<span class="hint">nessuna parola</span>'}</div>
       <form class="row add"><input class="grow" type="text" autocapitalize="none" autocomplete="off" placeholder="Aggiungi a ${c.label.toLowerCase()}…">
         <button class="btn">Aggiungi</button></form>
     </section>`).join('')}
@@ -2199,7 +2226,7 @@ function renderWords() {
     if (!txt.trim()) { $('#preview').innerHTML = ''; return; }
     const j = judgeLyrics(txt, draft);
     const res = [
-      ...j.avvisi.map((k) => `<span class="chip m-${k}">⚠ ${k}</span>`),
+      ...j.avvisi.map((k) => `<span class="chip m-${k}">${ic('warn')}${k}</span>`),
       ...(j.conscious ? ['<span class="chip m-conscious">conscious</span>'] : []),
     ].join('') || '<span class="hint">nessun avviso</span>';
     const counts = WORD_CATS.map((c) => `${c.label} ${j.by[c.k].n}`).join(' · ');
@@ -2267,6 +2294,8 @@ function route() {
 
 function updateNet() { $('#net').hidden = navigator.onLine; }
 
+// icone fisse della pagina (indietro, +, schede in basso)
+$$('i[data-ic]').forEach((el) => { el.outerHTML = ic(el.dataset.ic); });
 window.addEventListener('hashchange', route);
 $('#fab').addEventListener('click', openAddFromHere);
 // i campi dei generi passano in minuscolo appena lasci il campo
