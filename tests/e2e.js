@@ -598,10 +598,69 @@ const server = http.createServer((req, res) => {
     await page.locator('.modal.menu .menu-b', { hasText: label }).click();
   };
   check(await page.locator('#list .tune button').count() === 0, 'nessun bottone nelle righe dei pezzi');
+
+  console.log('Ascolto delle anteprime (pressione lunga → Ascolta)');
+  {
+    // Deezer in JSONP dal telefono: anteprime WAV da mezzo secondo, così si vede il passaggio al pezzo dopo
+    const dzQ = [];
+    const wav = (() => {
+      const n = 8000 * 0.5, b = Buffer.alloc(44 + n);
+      b.write('RIFF', 0); b.writeUInt32LE(36 + n, 4); b.write('WAVEfmt ', 8); b.writeUInt32LE(16, 16);
+      b.writeUInt16LE(1, 20); b.writeUInt16LE(1, 22); b.writeUInt32LE(8000, 24); b.writeUInt32LE(8000, 28);
+      b.writeUInt16LE(1, 32); b.writeUInt16LE(8, 34); b.write('data', 36); b.writeUInt32LE(n, 40); b.fill(128, 44);
+      return b;
+    })();
+    const dz = (route) => {
+      const u = new URL(route.request().url());
+      const q = u.searchParams.get('q');
+      dzQ.push(q);
+      const tit = (q.match(/track:"([^"]+)"/) || [])[1] || '';
+      const data = tit ? [
+        { id: 1, title: 'Altro pezzo', artist: { name: 'Nessuno' }, preview: 'https://cdn-preview.test/x.wav', album: {} },
+        { id: 2, title: tit + ' (Original Mix)', artist: { name: 'Sunshine Band' }, preview: `https://cdn-preview.test/${encodeURIComponent(tit)}.wav`, album: { cover_medium: '' } },
+      ] : [];
+      route.fulfill({ status: 200, contentType: 'application/javascript', body: `${u.searchParams.get('callback')}(${JSON.stringify({ data })})` });
+    };
+    await page.route('https://api.deezer.com/**', dz);
+    await page.route('https://cdn-preview.test/**', (route) => route.fulfill({ status: 200, contentType: 'audio/wav', body: wav }));
+    const t1 = await page.textContent('#list .tune:nth-child(1) .title');
+    const t2 = await page.textContent('#list .tune:nth-child(2) .title');
+    await menu(t1, 'Ascolta');
+    await page.waitForSelector('#player:not([hidden])');
+    await page.waitForFunction((t) => document.querySelector('#player .pl-t b').textContent === t, t1);
+    check((await page.textContent('#player .pl-t span')).startsWith('1/2 · Sunshine Band'), 'Ascolta: parte il pezzo premuto, con la posizione nella crate');
+    check(dzQ[0].includes('track:"') && dzQ[0].includes('artist:"'), `cerca su Deezer per artista e titolo: ${dzQ[0]}`);
+    await page.waitForFunction((t) => document.querySelector('#player .pl-t b').textContent === t, t2, { timeout: 8000 });
+    check(true, 'finita l\'anteprima passa da solo al pezzo successivo della crate');
+    await page.waitForFunction(() => document.querySelector('#player .pl-t span').textContent.includes('Fine della lista'), null, { timeout: 8000 });
+    check(true, 'dopo l\'ultimo pezzo si ferma');
+    const src = await page.evaluate(() => player.audio.src);
+    check(src.includes(encodeURIComponent(t2)), `sceglie il risultato di Deezer con titolo e artista giusti: ${src}`);
+    check(await page.locator('#list .tune button').count() === 0, 'con il lettore aperto le righe restano senza bottoni');
+    await shot('40-lettore');
+    await page.click('#player [data-p=prev]');
+    await page.waitForFunction((t) => document.querySelector('#player .pl-t b').textContent === t, t1);
+    check(true, '⏮ torna al pezzo prima');
+    await page.click('#player [data-p=stop]');
+    check(await page.isHidden('#player'), '✕ chiude il lettore');
+
+    // Deezer non raggiungibile dal telefono: la ricerca passa dallo script (che qui non trova anteprime)
+    await page.unroute('https://api.deezer.com/**', dz);
+    await page.route('https://api.deezer.com/**', (route) => route.abort());
+    await page.evaluate(() => player.found.clear()); // le anteprime già trovate non si cercano di nuovo
+    const n0 = fetchLog.length;
+    await menu(t2, 'Ascolta');
+    await page.waitForFunction(() => document.querySelector('#player .pl-t span').textContent.includes('Nessuna anteprima'), null, { timeout: 20000 });
+    check(fetchLog.slice(n0).some((u) => u.startsWith('https://api.deezer.com/search')), 'senza Deezer diretto la ricerca passa dallo script del foglio');
+    check(true, 'pezzo senza anteprima: lo dice nel lettore');
+    await page.click('#player [data-p=stop]');
+    await page.unroute('https://api.deezer.com/**');
+  }
+
   await longPress(rowOf('Slow Jam'));
   await page.waitForSelector('.modal.menu');
   const items = await page.$$eval('.modal.menu .menu-b', (e) => e.map((x) => x.textContent));
-  check(JSON.stringify(items) === '["Seleziona","Aggiungi a crate","Testi","Togli dalla crate","Annulla"]', `pressione lunga in una crate manuale: menu ${items}`);
+  check(JSON.stringify(items) === '["Ascolta","Seleziona","Aggiungi a crate","Testi","Togli dalla crate","Annulla"]', `pressione lunga in una crate manuale: menu ${items}`);
   await page.locator('.modal.menu .menu-b', { hasText: 'Togli dalla crate' }).click();
   await page.waitForFunction(() => document.querySelectorAll('#list .tune').length === 1);
   check(true, 'pezzo tolto dalla crate manuale');

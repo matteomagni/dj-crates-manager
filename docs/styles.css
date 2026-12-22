@@ -337,3 +337,28 @@ textarea { width: 100%; background: var(--card); color: var(--text); border: 1px
 .btn.big .ic { width: 24px; height: 24px; }
 .tag .ic, .chip .ic { width: 1.05em; height: 1.05em; margin-right: .25em; vertical-align: -.18em; }
 .pl-st .ic, .badge .ic { width: 1.1em; height: 1.1em; margin-right: .2em; }
+
+/* lettore delle anteprime, sopra le schede in basso */
+.player { position: fixed; left: 0; right: 0; bottom: calc(64px + env(safe-area-inset-bottom)); z-index: 5;
+  display: flex; align-items: center; gap: 2px; height: 58px; padding: 0 6px 0 10px;
+  background: #1f2126; border-top: 1px solid var(--line); }
+.player[hidden] { display: none; }
+.pl-prog { position: absolute; left: 0; right: 0; top: -1px; height: 2px; background: transparent; }
+.pl-prog i { display: block; height: 100%; width: 0; background: var(--accent); }
+.pl-info { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; background: none; border: 0; padding: 0; text-align: left; cursor: pointer; }
+.pl-info img, .pl-ph { width: 40px; height: 40px; border-radius: 6px; flex: none; object-fit: cover; background: var(--card2); }
+.pl-ph { display: inline-flex; align-items: center; justify-content: center; color: var(--muted); }
+.pl-ph .ic { width: 20px; height: 20px; }
+.pl-t { min-width: 0; display: flex; flex-direction: column; line-height: 1.25; }
+.pl-t b, .pl-t span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pl-t b { font-size: 14.5px; font-weight: 600; }
+.pl-t span { font-size: 12px; color: var(--muted); }
+.pl-b { flex: none; width: 40px; height: 44px; border: 0; background: none; border-radius: 10px; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; }
+.pl-b:active { background: var(--card2); }
+.pl-b .ic { width: 20px; height: 20px; margin: 0; }
+.pl-b.main .ic { width: 26px; height: 26px; color: var(--accent); }
+body.has-player { padding-bottom: calc(130px + env(safe-area-inset-bottom)); }
+body.has-player .fab { bottom: calc(142px + env(safe-area-inset-bottom)); }
+body.has-player .toast { bottom: calc(142px + env(safe-area-inset-bottom)); }
+body.has-player.has-fab .toast { bottom: calc(214px + env(safe-area-inset-bottom)); }
+body:has(.sel-bar) .player { display: none; }

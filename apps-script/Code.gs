@@ -105,6 +105,7 @@ var ACTIONS = {
   search: search_,
   release: release_,
   bpm: bpm_,
+  dzSearch: function (req) { return deezer_('/search?limit=10&q=' + encodeURIComponent(String(req.q || ''))); },
   lyrics: lyrics_,
   saveWords: function (req) { return withLock_(function () { return saveWords_(req); }); },
   saveDisc: function (req) { return withLock_(function () { return saveDisc_(req); }); },
