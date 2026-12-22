@@ -392,7 +392,7 @@ const server = http.createServer((req, res) => {
     check(row('Funky Part')[all[0].indexOf('testo')] === 'Funky part, dance all night\nI love you baby' && row('Slow Jam')[all[0].indexOf('testo')] === '', 'nel foglio resta solo il testo incollato a mano');
     check(row('Slow Jam')[col] === 'omofobia, violenza, volgare' && row('Love Train (Extended Mix)')[col] === '' && row('Love Train (Extended Mix)')[5] === 'disco, funk' && row('Love Train (Extended Mix)')[all0.indexOf('tags')] === 'conscious' && row('Night Fever (Dub)')[all0.indexOf('tags')] === 'uplifting, peak time', 'avvisi nella colonna "avvisi", conscious e gli altri tag nella colonna "tags"');
     const tags = await page.locator('.tune', { hasText: 'Slow Jam' }).locator('.tag.warn').allTextContents();
-    check(tags.join('|') === '⚠ omofobia|⚠ violenza|⚠ volgare', `avvisi rossi nella riga del pezzo: ${tags.join(' ')}`);
+    check(tags.join('|') === 'omofobia|violenza|volgare' && await page.locator('.tune .tag.warn .ic-warn').count() === 3, `avvisi rossi nella riga del pezzo: ${tags.join(' ')}`);
     check(await page.locator('.tune', { hasText: 'Love Train' }).locator('.tag.conscious').count() === 1, 'tag conscious evidenziato nella riga');
     await page.fill('.toolbar input', 'omofobia');
     check(await page.locator('.tune').count() === 1, 'la ricerca trova anche gli avvisi');
@@ -461,7 +461,7 @@ const server = http.createServer((req, res) => {
     await page.fill('.wcat[data-c=volgare] input', 'sugar');
     await page.click('.wcat[data-c=volgare] .add button');
     const pv = await page.textContent('#preview');
-    check(pv.includes('⚠ volgare') && (await page.textContent('#view')).includes('Modifiche non salvate'), 'anteprima subito aggiornata con la parola nuova, prima di salvare');
+    check(pv.includes('volgare') && (await page.textContent('#view')).includes('Modifiche non salvate'), 'anteprima subito aggiornata con la parola nuova, prima di salvare');
     check((await page.$$eval('#preview mark', (e) => e.map((x) => x.className + ':' + x.textContent))).join() === 'm-volgare:Sugar,m-volgare:sugar', 'anteprima: parole nuove evidenziate');
     await page.locator('.wcat[data-c=violenza] [data-del="duppy"]').click();
     await page.evaluate(() => window.scrollTo(0, 0));
@@ -478,7 +478,7 @@ const server = http.createServer((req, res) => {
     await page.waitForFunction(() => document.querySelector('#toast').textContent.includes('ripristinato'));
     const pr = SS.getSheetByName('Parole').data.filter((r) => r[0]);
     check(!pr.some((r) => r[1] === 'sugar') && pr.some((r) => r[1] === 'duppy'), 'Ripristina rimette l\'elenco di base');
-    check(!(await page.textContent('#preview')).includes('⚠ volgare'), 'anteprima aggiornata dopo il ripristino');    await page.click('[data-tab=tunes]');
+    check(!(await page.textContent('#preview')).includes('volgare'), 'anteprima aggiornata dopo il ripristino');    await page.click('[data-tab=tunes]');
     await page.waitForSelector('.tune');
   }
   const shown = await page.$$eval('.tune .tag', (e) => e.map((x) => x.textContent));
@@ -533,7 +533,7 @@ const server = http.createServer((req, res) => {
   console.log('    formula:', tab && tab.formulas[0]);
   await shot('6-crate-dinamica');
   await page.click('#gf [data-g="dub"]');
-  check(await page.locator('#list .tune').count() === 1 && (await page.$$eval('#gf .gf', (e) => e.map((x) => x.textContent))).join() === '✕ tutti,conscious,disco,dub,funk,peak time,uplifting', 'chips anche nella crate, solo con i generi e i tag dei suoi pezzi');
+  check(await page.locator('#list .tune').count() === 1 && (await page.$$eval('#gf .gf', (e) => e.map((x) => x.textContent))).join() === 'tutti,conscious,disco,dub,funk,peak time,uplifting', 'chips anche nella crate, solo con i generi e i tag dei suoi pezzi');
   await page.click('#gf .clear');
   // modifico un genere: la crate dinamica si aggiorna
   await page.click('[data-tab=tunes]');
@@ -601,7 +601,7 @@ const server = http.createServer((req, res) => {
   await longPress(rowOf('Slow Jam'));
   await page.waitForSelector('.modal.menu');
   const items = await page.$$eval('.modal.menu .menu-b', (e) => e.map((x) => x.textContent));
-  check(JSON.stringify(items) === '["Seleziona","Aggiungi a crate","⚠ Testi","Togli dalla crate","Annulla"]', `pressione lunga in una crate manuale: menu ${items}`);
+  check(JSON.stringify(items) === '["Seleziona","Aggiungi a crate","Testi","Togli dalla crate","Annulla"]', `pressione lunga in una crate manuale: menu ${items}`);
   await page.locator('.modal.menu .menu-b', { hasText: 'Togli dalla crate' }).click();
   await page.waitForFunction(() => document.querySelectorAll('#list .tune').length === 1);
   check(true, 'pezzo tolto dalla crate manuale');
@@ -704,13 +704,13 @@ const server = http.createServer((req, res) => {
   check(await page.locator('.modal.menu .menu-b', { hasText: 'Testi' }).count() === 1, 'il controllo dei testi c\'è anche nel menu della pressione lunga');
   await page.locator('.modal.menu .menu-b', { hasText: 'Seleziona' }).click();
   await page.click('#sel-all');
-  check((await page.textContent('[data-sa=lyr]')) === '⚠ Testi (3)', 'selezione multipla: bottone "⚠ Testi"');
+  check((await page.textContent('[data-sa=lyr]')) === 'Testi (3)' && await page.locator('[data-sa=lyr] .ic-warn').count() === 1, 'selezione multipla: bottone "⚠ Testi"');
   await shot('27-selezione-testi');
   await page.click('[data-sa=lyr]');
   await page.waitForSelector('.modal .lchk');
   const lr = await page.$$eval('.modal .lchk li', (e) => e.map((x) => x.textContent.replace(/\s+/g, ' ').trim()));
   const sj = lr.find((x) => x.startsWith('Slow Jam'));
-  check(lr.length === 3 && sj.includes('⚠ omofobia → ⚠ omofobia⚠ violenza⚠ volgare') && lr.some((x) => x.startsWith('Night Fever (Dub)') && x.includes('nessuna modifica')), `elenco con cosa cambia per ogni pezzo: ${lr.join(' | ')}`);
+  check(lr.length === 3 && sj.includes('omofobia → omofobiaviolenzavolgare') && lr.some((x) => x.startsWith('Night Fever (Dub)') && x.includes('nessuna modifica')), `elenco con cosa cambia per ogni pezzo: ${lr.join(' | ')}`);
   check(await page.locator('.modal .lchk input:checked').count() === 1 && (await page.textContent('.modal [data-a=ok]')) === 'Applica (1)', 'spuntati solo i pezzi da aggiornare');
   await shot('26-controllo-testi');
   await page.locator('.modal .lchk li', { hasText: 'Slow Jam' }).locator('[data-read]').click();
@@ -757,7 +757,7 @@ const server = http.createServer((req, res) => {
   check(JSON.parse(await page.evaluate(() => localStorage.getItem('cd.data'))).tunes.filter((t) => t.youtube).length === 3, 'video scelti salvati nel foglio');
   await page.click('.modal [data-a=cancel]');
   await page.waitForSelector('#pl-yt:not([hidden])');
-  check((await page.textContent('#pl')) === 'Aggiorna' && (await page.textContent('#pl-yt')) === 'Apri' && (await page.textContent('#pl-st')) === '✓ sincronizzata', 'la crate ora è collegata alla playlist: bottoni "Aggiorna" e "Apri", stato sincronizzato');
+  check((await page.textContent('#pl')) === 'Aggiorna' && (await page.textContent('#pl-yt')) === 'Apri' && (await page.textContent('#pl-st')) === 'sincronizzata', 'la crate ora è collegata alla playlist: bottoni "Aggiorna" e "Apri", stato sincronizzato');
   const crRow = SS.getSheetByName('Crates').data.find((r) => r[1] === 'Sabato Disco');
   check(crRow[5] === 'https://www.youtube.com/playlist?list=PLtest1' && crRow[6] === 'v8slowjamxx,v4nightfeve,v2lovetrain', 'playlist e video collegati alla crate nel foglio');
   await page.click('#pl');
@@ -796,18 +796,18 @@ const server = http.createServer((req, res) => {
   check(res.includes('1 aggiunti') && res.includes('2 tolti'), `riepilogo: ${res.replace(/\s+/g, ' ').trim()}`);
   await page.click('.modal [data-a=cancel]');
   await page.waitForSelector('#pl-yt:not([hidden])');
-  check((await page.textContent('#pl-st')) === '✓ sincronizzata' && await page.locator('#pl.stale').count() === 0, 'dopo l\'aggiornamento la crate è di nuovo sincronizzata');
+  check((await page.textContent('#pl-st')) === 'sincronizzata' && await page.locator('#pl.stale').count() === 0, 'dopo l\'aggiornamento la crate è di nuovo sincronizzata');
 
   console.log('Ordine a mano');
   {
     const titles = () => page.$$eval('#list .tune .title', (e) => e.map((x) => x.textContent));
     const bpmOrder = await titles();
-    check(await page.locator('#list .grip').count() === 0 && (await page.textContent('#list .lock')) === '🔓', 'lucchetto aperto: ordine per BPM, niente maniglie');
+    check(await page.locator('#list .grip').count() === 0 && await page.locator('#list .lock .ic-unlock').count() === 1, 'lucchetto aperto: ordine per BPM, niente maniglie');
     await page.click('#list .lock');
     await page.waitForSelector('#list .grip');
     const crSh = () => { const d = SS.getSheetByName('Crates').data; const r = d.find((x) => x[1] === 'Sabato Disco'); return { mode: r[d[0].indexOf('ordinamento')], ord: r[d[0].indexOf('ordine')] }; };
     check(crSh().mode === 'mano' && crSh().ord.split(',').length === 3, 'chiudendo il lucchetto l\'ordine di partenza (BPM) si salva nel foglio');
-    check(await page.isDisabled('#list .sort') && (await page.textContent('#list .lock')) === '🔒', 'con il lucchetto chiuso il BPM non si può scegliere');
+    check(await page.isDisabled('#list .sort') && await page.locator('#list .lock .ic-lock').count() === 1, 'con il lucchetto chiuso il BPM non si può scegliere');
     // trascino l'ultimo pezzo in cima dalla maniglia
     const from = await page.locator('#list .tune').nth(2).locator('.grip').boundingBox();
     const top = await page.locator('#list .tune').nth(0).boundingBox();

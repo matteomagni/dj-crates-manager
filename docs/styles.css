@@ -32,8 +32,8 @@ button, input, select { font: inherit; color: inherit; }
 .hbtn { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 40px; height: 40px;
   border: 0; border-radius: 10px; background: none; color: var(--text); font-size: 20px; text-decoration: none; cursor: pointer; }
 .hbtn:active { background: var(--card2); }
-#hback { font-size: 34px; line-height: 1; margin-left: -10px; padding-bottom: 4px; width: 32px; }
-.hbtn.danger { font-size: 18px; filter: grayscale(.2); }
+#hback { margin-left: -10px; width: 32px; }
+#hback .ic { width: 28px; height: 28px; }
 .net { font-size: 12px; padding: 2px 8px; border-radius: 99px; background: var(--card2); color: var(--muted); }
 
 main { padding: 10px 16px 16px; max-width: 720px; margin: 0 auto; }
@@ -48,7 +48,7 @@ main { padding: 10px 16px 16px; max-width: 720px; margin: 0 auto; }
   display: flex; flex-direction: column; align-items: center; gap: 2px;
   padding: 8px 0 10px; color: var(--muted); text-decoration: none; font-size: 12px;
 }
-.tabs a span { font-size: 20px; line-height: 1; }
+.tabs a .ic { width: 22px; height: 22px; margin: 2px 0 1px; }
 .tabs a.on { color: var(--accent); }
 
 h2 { font-size: 20px; margin: 4px 0 12px; }
@@ -227,7 +227,8 @@ a.btn { text-decoration: none; }
 /* + flottante: aggiunge un disco (dentro una crate, anche nella crate) */
 .fab { position: fixed; right: 16px; bottom: calc(84px + env(safe-area-inset-bottom)); z-index: 6;
   width: 60px; height: 60px; border-radius: 18px; border: 0; cursor: pointer;
-  background: var(--accent); color: var(--accent-ink); font-size: 34px; line-height: 1; font-weight: 500;
+  display: inline-flex; align-items: center; justify-content: center;
+  background: var(--accent); color: var(--accent-ink);
   box-shadow: 0 6px 18px rgba(0,0,0,.5), 0 2px 4px rgba(0,0,0,.4); }
 .fab:active { transform: scale(.94); }
 .fab[hidden], body:has(.modal) .fab, body:has(.sel-bar) .fab { display: none; }
@@ -298,13 +299,13 @@ textarea { width: 100%; background: var(--card); color: var(--text); border: 1px
 .chip.tp.on[data-tag="conscious"] { background: var(--ok); border-color: var(--ok); color: #06210f; }
 .tag-pick .tag-new { width: 96px; flex: none; padding: 6px 10px; font-size: 13px; border-radius: 99px; min-height: 0; }
 
-/* ordine a mano nelle crate: lucchetto nella barra, maniglie ⠿ sulle righe */
+/* ordine a mano nelle crate: lucchetto nella barra, maniglie sulle righe */
 .toolbar.with-hand { grid-template-columns: 1fr auto auto; }
 .toolbar .sort:disabled { opacity: .4; }
-.toolbar .lock { padding: 0; width: 44px; font-size: 18px; }
+.toolbar .lock { padding: 0; width: 44px; }
 .toolbar .lock.on { border-color: var(--accent); color: var(--accent); background: rgba(255, 140, 50, .1); font-weight: 600; }
 .tune .grip { flex: none; width: 32px; align-self: stretch; margin: -9px -2px -9px -6px; border: 0; background: none; color: var(--muted);
-  font-size: 22px; line-height: 1; cursor: grab; touch-action: none; padding: 0; }
+  display: inline-flex; align-items: center; justify-content: center; cursor: grab; touch-action: none; padding: 0; }
 .tunes.sorting .tune { transition: transform .15s ease; }
 .tunes.sorting .tune.dragging { transition: none; z-index: 5; background: var(--card2); box-shadow: 0 6px 20px rgba(0, 0, 0, .5); border-radius: 8px; opacity: .97; }
 .tunes.sorting .tune.dragging .grip { color: var(--accent); cursor: grabbing; }
@@ -320,3 +321,20 @@ textarea { width: 100%; background: var(--card); color: var(--text); border: 1px
 .rule-out b { color: var(--text); }
 #cgc .chip.on { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 600; }
 .hbtn[hidden] { display: none; }
+
+/* icone flat (svg a tratto, colore del testo): stesse dimensioni ovunque */
+.ic { display: inline-block; flex: none; width: 1.15em; height: 1.15em; vertical-align: -.2em; margin-right: .3em; }
+.btn > .ic, .menu-b > .ic { margin-right: 0; }
+.menu-b { display: flex; align-items: center; gap: 10px; }
+.menu-b.cancel { justify-content: center; }
+.menu-b > .ic { width: 20px; height: 20px; color: var(--muted); }
+.hbtn .ic, .fab .ic, .toolbar .lock .ic, .tune .grip .ic, .wcat .chip.w button .ic, #ctx-x .ic { margin: 0; }
+.hbtn .ic { width: 21px; height: 21px; }
+.fab .ic { width: 30px; height: 30px; stroke-width: 2.4; }
+.toolbar .lock .ic { width: 19px; height: 19px; }
+.toolbar .sort .ic { width: 15px; height: 15px; margin: 0; stroke-width: 2.4; }
+.tune .grip .ic { width: 18px; height: 18px; }
+.wcat .chip.w button .ic { width: 12px; height: 12px; vertical-align: -1px; }
+.btn.big .ic { width: 24px; height: 24px; }
+.tag .ic, .chip .ic { width: 1.05em; height: 1.05em; margin-right: .25em; vertical-align: -.18em; }
+.pl-st .ic, .badge .ic { width: 1.1em; height: 1.1em; margin-right: .2em; }
