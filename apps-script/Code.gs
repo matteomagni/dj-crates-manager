@@ -32,7 +32,9 @@ var SHEETS = {
     name: 'Crates',
     // ordinamento: 'mano' se i pezzi seguono l'ordine scelto a mano, vuoto = per BPM
     // ordine: track_id separati da virgola, nell'ordine scelto a mano (resta salvato anche tornando ai BPM)
-    headers: ['crate_id', 'nome', 'tipo', 'regola', 'tab', 'youtube_playlist', 'youtube_videos', 'ordinamento', 'ordine'],
+    // regola: generi/tag separati da virgola, con ! davanti a quelli esclusi (NOT), es. "soul, !funk"
+    // operatore: 'and' = servono tutti i generi, vuoto = ne basta uno (OR); gli esclusi valgono sempre
+    headers: ['crate_id', 'nome', 'tipo', 'regola', 'tab', 'youtube_playlist', 'youtube_videos', 'ordinamento', 'ordine', 'operatore'],
   },
   manual: {
     name: 'Crate manuali',
@@ -248,7 +250,8 @@ function createCrate_(req) {
   var tipo = req.tipo === 'manuale' ? 'manuale' : 'dinamica';
   var regola = tipo === 'dinamica' ? cleanGenres_(req.regola) : '';
   if (tipo === 'dinamica' && !regola) throw new Error('Indica almeno un genere');
-  var crate = { crate_id: newId_('c'), nome: name, tipo: tipo, regola: regola, tab: uniqueTab_('Crate · ' + name) };
+  var crate = { crate_id: newId_('c'), nome: name, tipo: tipo, regola: regola, tab: uniqueTab_('Crate · ' + name),
+    operatore: tipo === 'dinamica' && req.operatore === 'and' ? 'and' : '' };
   append_('crates', crate);
   buildCrateTab_(crate);
   if (tipo === 'manuale' && req.track_ids) {
@@ -294,7 +297,7 @@ function updateCrate_(req) {
   if (!name) throw new Error('Dai un nome alla crate');
   var regola = c.tipo === 'dinamica' ? cleanGenres_(req.regola) : '';
   if (c.tipo === 'dinamica' && !regola) throw new Error('Indica almeno un genere');
-  var obj = { nome: name, regola: regola };
+  var obj = { nome: name, regola: regola, operatore: c.tipo === 'dinamica' && req.operatore === 'and' ? 'and' : '' };
   var sh = ss_().getSheetByName(c.tab);
   if (name !== String(c.nome)) {
     var tab = uniqueTab_('Crate · ' + name);
@@ -332,11 +335,21 @@ function crateFormula_(c) {
   var src = "'All Tunes'!A2:" + colLetter_(SHEETS.tunes.headers.length);
   var cond;
   if (c.tipo === 'dinamica') {
-    var gs = normGenres_(c.regola).map(function (g) {
-      return g.replace(/"/g, '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    var yes = [], no = [];
+    normGenres_(c.regola).forEach(function (g) {
+      var not = g.charAt(0) === '!';
+      var re = g.replace(/^!+/, '').replace(/"/g, '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      if (re) (not ? no : yes).push(re);
     });
     var tg = colLetter_(SHEETS.tunes.headers.indexOf('tags') + 1); // la regola vale per generi e tag
-    cond = 'REGEXMATCH(","&LOWER(SUBSTITUTE(\'All Tunes\'!F2:F&","&\'All Tunes\'!' + tg + '2:' + tg + '," ",""))&",", ",(' + gs.join('|') + '),")';
+    var has = function (re) {
+      return 'REGEXMATCH(","&LOWER(SUBSTITUTE(\'All Tunes\'!F2:F&","&\'All Tunes\'!' + tg + '2:' + tg + '," ",""))&",", ",(' + re + '),")';
+    };
+    var conds = []; // FILTER tiene le righe che rispettano tutte le condizioni
+    if (yes.length) conds = c.operatore === 'and' ? yes.map(has) : [has(yes.join('|'))];
+    else conds.push("'All Tunes'!A2:A<>\"\""); // solo esclusi: non prendere le righe vuote del foglio
+    if (no.length) conds.push('NOT(' + has(no.join('|')) + ')');
+    cond = conds.join(',');
   } else {
     cond = "COUNTIFS('Crate manuali'!A2:A,\"" + c.crate_id + "\",'Crate manuali'!B2:B,'All Tunes'!A2:A)>0";
   }

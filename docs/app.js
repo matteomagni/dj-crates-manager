@@ -120,11 +120,39 @@ function allGenres() {
   return [...m.values()].sort((a, b) => a.localeCompare(b));
 }
 
+/** Regola di una crate dinamica: "soul, !funk" → [{ g: 'soul', not: false }, { g: 'funk', not: true }]. */
+function parseRule(regola) {
+  return splitG(regola).map((x) => ({ g: x.replace(/^[!\s]+/, ''), not: x.startsWith('!') })).filter((x) => x.g);
+}
+
+/** Regola leggibile: "soul AND funk", "(soul OR disco) AND NOT funk". */
+function ruleText(c) {
+  const r = parseRule(c.regola);
+  const yes = r.filter((x) => !x.not).map((x) => x.g), no = r.filter((x) => x.not).map((x) => 'NOT ' + x.g);
+  const and = c.operatore === 'and';
+  const y = yes.join(and ? ' AND ' : ' OR ');
+  return [yes.length > 1 && !and && no.length ? `(${y})` : y, ...no].filter(Boolean).join(' AND ');
+}
+
+/**
+ * Il pezzo rispetta la regola? Generi inclusi: ne basta uno (OR) o servono tutti (AND).
+ * I generi esclusi (NOT) lasciano fuori il pezzo in entrambi i casi.
+ */
+function ruleMatch(c) {
+  const r = parseRule(c.regola).map((x) => ({ k: normG(x.g)[0], not: x.not }));
+  const yes = r.filter((x) => !x.not).map((x) => x.k), no = r.filter((x) => x.not).map((x) => x.k);
+  return (generi) => {
+    const has = normG(generi);
+    if (!r.length || no.some((k) => has.includes(k))) return false;
+    return !yes.length || (c.operatore === 'and' ? yes.every((k) => has.includes(k)) : yes.some((k) => has.includes(k)));
+  };
+}
+
 function crateTunes(c) {
   const tunes = state.data.tunes;
   if (c.tipo === 'dinamica') {
-    const rule = normG(c.regola);
-    return tunes.filter((t) => normG(t.generi + ',' + (t.tags || '')).some((g) => rule.includes(g)));
+    const ok = ruleMatch(c);
+    return tunes.filter((t) => ok(t.generi + ',' + (t.tags || '')));
   }
   const ids = new Set(state.data.manual.filter((m) => m.crate_id === c.crate_id).map((m) => m.track_id));
   return tunes.filter((t) => ids.has(t.track_id));
@@ -760,12 +788,19 @@ function openAddFromHere() {
   });
 }
 
-/** Genere da aggiungere a un pezzo perché entri in una crate dinamica (il primo della regola), se non ce l'ha già. */
+/** Generi che una crate dinamica fa aggiungere ai pezzi nuovi: tutti gli inclusi con AND, il primo con OR. */
+function crateGenres(c) {
+  const yes = parseRule(c.regola).filter((x) => !x.not).map((x) => x.g);
+  return c.operatore === 'and' ? yes : yes.slice(0, 1);
+}
+
+/** Aggiunge a un pezzo i generi che gli mancano per entrare in una crate dinamica (non toglie quelli esclusi). */
 function withCrateGenre(c, generi) {
   if (!c || c.tipo !== 'dinamica') return generi;
-  const rule = normG(c.regola);
-  if (!rule.length || normG(generi).some((g) => rule.includes(g))) return generi;
-  return cleanG([generi, splitG(c.regola)[0]].filter(Boolean).join(','));
+  const has = normG(generi);
+  if (c.operatore !== 'and' && parseRule(c.regola).some((x) => !x.not && has.includes(normG(x.g)[0]))) return generi;
+  const add = crateGenres(c).filter((g) => !has.includes(normG(g)[0]));
+  return cleanG([generi, ...add].filter(Boolean).join(','));
 }
 
 function inCollection(rel, t) {
@@ -828,12 +863,12 @@ function renderScan() {
   const c = flowCrate();
   if (!c) return;
   const manual = c.tipo === 'manuale';
-  const rule = splitG(c.regola);
+  const adds = manual ? [] : crateGenres(c);
   $('#view').insertAdjacentHTML('afterbegin', `
     <div class="crate-ctx">
       <div class="grow">Aggiungi a <b>${esc(c.nome)}</b><br><span class="hint">${manual
         ? 'i pezzi salvati vanno in All Tunes e in questa crate'
-        : `i pezzi salvati vanno in All Tunes; nella crate entrano con il genere ${rule.length > 1 ? 'di uno tra ' + esc(rule.join(', ')) : esc(rule[0] || '')} (lo aggiungo io)`}</span></div>
+        : `i pezzi salvati vanno in All Tunes; nella crate entrano quelli con ${esc(ruleText(c))}${adds.length ? ` (se manca aggiungo ${esc(adds.join(', '))})` : ''}`}</span></div>
       <button class="btn small" id="ctx-x" aria-label="Non aggiungere alla crate">✕</button>
     </div>`);
   $('#ctx-x').addEventListener('click', () => {
@@ -1025,7 +1060,7 @@ function renderScanStep() {
         } else {
           const inside = new Set(crateTunes(c).map((t) => t.track_id));
           const out = saved.filter((t) => !inside.has(t.track_id)).length;
-          msg += out ? `: ${out} senza i generi di “${c.nome}”, non è nella crate` : ` e in “${c.nome}”`;
+          msg += out ? `: ${out} fuori da “${c.nome}”: non rispetta la regola` : ` e in “${c.nome}”`;
         }
       }
       toast(msg);
@@ -1785,7 +1820,7 @@ function renderCrates() {
     ${cs.length ? `<ul class="crates">${cs.map((c) => `
       <li data-id="${esc(c.crate_id)}">
         ${sel ? `<input type="checkbox" ${sel.has(c.crate_id) ? 'checked' : ''} aria-label="Scegli">` : ''}
-        <div class="n">${esc(c.nome)}<br><span class="r">${c.tipo === 'dinamica' ? 'Dinamica: ' + esc(c.regola) : 'Manuale'}</span></div>
+        <div class="n">${esc(c.nome)}<br><span class="r">${c.tipo === 'dinamica' ? 'Dinamica: ' + esc(ruleText(c)) : 'Manuale'}</span></div>
         <div class="c">${crateTunes(c).length}</div></li>`).join('')}</ul>
       ${sel ? '' : '<p class="count">Tieni premuto per selezionare, scorri a sinistra per eliminare</p>'}`
       : '<div class="empty">Nessuna crate. Creane una dinamica (per genere) o manuale.</div>'}
@@ -1822,40 +1857,88 @@ function renderCrates() {
   upd();
 }
 
-/** Modifica di una crate: nome e, se dinamica, i generi (regola). */
+/**
+ * Editor della regola di una crate dinamica: operatore AND/OR e generi/tag da includere o escludere (NOT).
+ * Restituisce la funzione che dà { regola, operatore } come vanno salvati.
+ */
+function ruleEditor(root, c = {}) {
+  let and = c.operatore === 'and';
+  const items = new Map(); // genere normalizzato → { g, not }
+  const put = (it) => items.set(normG(it.g)[0], it);
+  parseRule(c.regola).forEach(put);
+  // l'ordine dei chips resta fermo mentre si tocca
+  const names = new Map();
+  const name = (g) => { const k = normG(g)[0]; if (k && !names.has(k)) names.set(k, g); };
+  [...[...items.values()].map((x) => x.g), ...allGenres(), ...allTags()].forEach(name);
+  root.innerHTML = `
+    <label class="f">Generi e tag</label>
+    <div class="seg two" id="cop"><button type="button" data-op="or">OR · almeno uno</button><button type="button" data-op="and">AND · tutti</button></div>
+    <p class="hint">Tocca un genere per includerlo, ancora per escluderlo (NOT), ancora per toglierlo.</p>
+    <div class="chips" id="cgc"></div>
+    <input type="text" id="cg" autocapitalize="none" enterkeyhint="done" placeholder="Cerca o aggiungi un genere…" aria-label="Cerca o aggiungi un genere o tag">
+    <p class="rule-out" id="cgr" aria-live="polite"></p>`;
+  const inp = $('#cg', root);
+  const value = () => {
+    const all = new Map(items);
+    parseRule(inp.value).forEach((it) => all.set(normG(it.g)[0], it)); // anche quello che stai ancora scrivendo
+    return { regola: [...all.values()].map((x) => (x.not ? '!' : '') + x.g).join(', '), operatore: and ? 'and' : '' };
+  };
+  const draw = () => {
+    $$('#cop button', root).forEach((x) => {
+      const on = (x.dataset.op === 'and') === and;
+      x.classList.toggle('on', on);
+      x.setAttribute('aria-pressed', on);
+    });
+    // scrivendo restano i chips che contengono il testo (niente riquadro dei suggerimenti: sparendo sposterebbe i chips sotto il dito)
+    const q = normG(inp.value.replace(/^[!\s]+/, '')).join('');
+    $('#cgc', root).innerHTML = [...names].filter(([k]) => !q || k.includes(q)).map(([k, g]) => {
+      const it = items.get(k);
+      return `<button type="button" class="chip ${it ? (it.not ? 'not' : 'on') : ''}" data-g="${esc(g)}">${it && it.not ? '<b>NOT</b> ' : ''}${esc(g)}</button>`;
+    }).join('');
+    const v = value();
+    $('#cgr', root).innerHTML = v.regola
+      ? `<b>${esc(ruleText(v))}</b> · ${nPezzi(crateTunes({ tipo: 'dinamica', ...v }).length)}` : 'Scegli almeno un genere o un tag';
+  };
+  // i generi seguiti da una virgola (o Invio) diventano chips
+  const commit = (all) => {
+    const parts = inp.value.split(',');
+    const rest = all ? '' : parts.pop().trimStart();
+    parseRule(parts.join(',')).forEach((it) => { name(it.g); put(it); });
+    inp.value = rest;
+    draw();
+  };
+  inp.addEventListener('input', () => { if (inp.value.includes(',')) commit(false); else draw(); });
+  inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); commit(true); } });
+  root.addEventListener('click', (e) => {
+    const op = e.target.closest('[data-op]');
+    if (op) { and = op.dataset.op === 'and'; draw(); return; }
+    const b = e.target.closest('[data-g]');
+    if (!b) return;
+    const k = normG(b.dataset.g)[0], it = items.get(k);
+    if (!it) put({ g: b.dataset.g, not: false });
+    else if (!it.not) it.not = true;
+    else items.delete(k);
+    inp.value = '';
+    draw();
+  });
+  draw();
+  return value;
+}
+
+/** Modifica di una crate: nome e, se dinamica, la regola. */
 function openEditCrate(c) {
   const dyn = c.tipo === 'dinamica';
-  const genres = allGenres();
   const m = modal(`
     <h2>Modifica crate</h2>
     <label class="f">Nome</label><input type="text" id="cn" value="${esc(c.nome)}">
-    ${dyn ? `<label class="f">Generi e tag</label><input type="text" id="cg" class="g-in" autocapitalize="none" value="${esc(c.regola)}">
-      <p class="hint">Contiene tutti i pezzi con almeno uno di questi generi o tag. Tocca per aggiungere o togliere:</p>
-      <div class="chips" id="cgc"></div>` : '<p class="hint">Crate manuale: i pezzi li scegli tu.</p>'}
+    ${dyn ? '<div id="dyn"></div>' : '<p class="hint">Crate manuale: i pezzi li scegli tu.</p>'}
     <div class="actions"><button class="btn" data-a="cancel">Annulla</button><button class="btn primary" data-a="ok">Salva</button></div>`);
-  const inp = $('#cg', m.el);
-  const chips = () => {
-    if (!dyn) return;
-    const cur = normG(inp.value);
-    $('#cgc', m.el).innerHTML = [...new Set([...splitG(inp.value), ...genres, ...allTags()])]
-      .map((g) => `<button class="chip ${cur.includes(normG(g)[0]) ? 'on' : ''}" data-g="${esc(g)}">${esc(g)}</button>`).join('');
-  };
-  chips();
-  if (dyn) inp.addEventListener('input', chips);
+  const rule = dyn ? ruleEditor($('#dyn', m.el), c) : () => ({});
   m.el.addEventListener('click', (e) => safe(async () => {
-    const g = e.target.closest('[data-g]');
-    if (g) {
-      const k = normG(g.dataset.g)[0];
-      const cur = splitG(inp.value);
-      const has = cur.some((x) => normG(x)[0] === k);
-      inp.value = (has ? cur.filter((x) => normG(x)[0] !== k) : [...cur, g.dataset.g]).join(', ');
-      chips();
-      return;
-    }
     const a = e.target.closest('[data-a]')?.dataset.a;
     if (a === 'cancel') return m.close();
     if (a === 'ok') {
-      await write('updateCrate', { crate_id: c.crate_id, nome: $('#cn', m.el).value, regola: dyn ? cleanG(inp.value) : '' }, 'Salvo la crate…');
+      await write('updateCrate', { crate_id: c.crate_id, nome: $('#cn', m.el).value, ...rule() }, 'Salvo la crate…');
       m.close();
       toast('Crate aggiornata');
       renderCrate(c.crate_id);
@@ -1864,20 +1947,16 @@ function openEditCrate(c) {
 }
 
 function openNewCrate() {
-  const genres = allGenres();
   let tipo = 'dinamica';
   const m = modal(`
     <h2>Nuova crate</h2>
     <label class="f">Nome</label><input type="text" id="cn" placeholder="es. Sabato Disco Club">
     <label class="f">Tipo</label>
     <div class="seg two" id="ct"><button data-t="dinamica" class="on">Dinamica</button><button data-t="manuale">Manuale</button></div>
-    <div id="dyn">
-      <p class="hint">Contiene tutti i pezzi con almeno uno di questi generi, anche quelli che aggiungerai in futuro.</p>
-      <label class="f">Generi</label><input type="text" id="cg" class="g-in" autocapitalize="none" placeholder="es. disco, italo-disco">
-      ${genres.length ? `<div class="chips">${genres.map((g) => `<button class="chip" data-g="${esc(g)}">${esc(g)}</button>`).join('')}</div>` : ''}
-    </div>
+    <div id="dyn"></div>
     <p class="hint" id="man" hidden>Dopo averla creata aggiungi un disco o scegli i pezzi da All Tunes.</p>
     <div class="actions"><button class="btn" data-a="cancel">Annulla</button><button class="btn primary" data-a="ok">Crea</button></div>`);
+  const rule = ruleEditor($('#dyn', m.el));
   $('#ct', m.el).addEventListener('click', (e) => {
     const b = e.target.closest('button'); if (!b) return;
     tipo = b.dataset.t;
@@ -1886,18 +1965,10 @@ function openNewCrate() {
     $('#man', m.el).hidden = tipo === 'dinamica';
   });
   m.el.addEventListener('click', (e) => safe(async () => {
-    const g = e.target.closest('[data-g]');
-    if (g) {
-      const inp = $('#cg', m.el);
-      const cur = splitG(inp.value);
-      if (!cur.some((x) => x.toLowerCase() === g.dataset.g.toLowerCase())) cur.push(g.dataset.g);
-      inp.value = cur.join(', ');
-      return;
-    }
     const a = e.target.closest('[data-a]')?.dataset.a;
     if (a === 'cancel') return m.close();
     if (a === 'ok') {
-      const d = await write('createCrate', { nome: $('#cn', m.el).value, tipo, regola: cleanG($('#cg', m.el).value) }, 'Creo la crate…');
+      const d = await write('createCrate', { nome: $('#cn', m.el).value, tipo, ...rule() }, 'Creo la crate…');
       m.close();
       location.hash = '#crate/' + d.created;
     }
@@ -1905,24 +1976,28 @@ function openNewCrate() {
   setTimeout(() => $('#cn', m.el).focus(), 50);
 }
 
+const YT_LOGO = `<svg class="yt-logo" viewBox="0 0 28 20" role="img" aria-label="YouTube">
+  <rect width="28" height="20" rx="5" fill="#f00"/><path d="M11 5.8v8.4l7.4-4.2z" fill="#fff"/></svg>`;
+
 function renderCrate(id) {
   const c = state.data.crates.find((x) => x.crate_id === id);
   if (!c) { location.hash = '#crates'; return; }
   const manual = c.tipo === 'manuale';
-  const kind = manual ? 'Manuale' : 'Dinamica: ' + c.regola;
+  const kind = manual ? 'Manuale' : 'Dinamica: ' + ruleText(c);
   const total = crateTunes(c).length;
   setTitle(c.nome, {
-    sub: `${kind} · ${nPezzi(total)}`, back: '#crates',
+    sub: `${nPezzi(total)} · ${kind}`, back: '#crates',
     acts: `<button class="hbtn box" id="edit" aria-label="Modifica crate" title="Modifica crate">✎</button>
       <button class="hbtn box danger" id="del" aria-label="Elimina crate" title="Elimina crate">🗑</button>`,
   });
   const v = $('#view');
   v.innerHTML = `
-    <div class="crate-acts">
-      <button class="btn pl-btn" id="pl" title="Playlist YouTube"></button>
-      <a class="btn pl-open" id="pl-yt" target="_blank" rel="noopener" title="Apri la playlist su YouTube" hidden>▶ Apri playlist</a>
+    <div class="yt-row">
+      ${YT_LOGO}
+      <div class="yt-t"><b>Playlist</b><span id="pl-st" class="pl-st" hidden></span></div>
+      <button class="btn small pl-btn" id="pl"></button>
+      <a class="btn small" id="pl-yt" target="_blank" rel="noopener" title="Apri la playlist su YouTube" hidden>Apri</a>
     </div>
-    <p class="pl-st" id="pl-st" hidden></p>
     <div class="g-filter" id="gf"></div>
     <div id="list"></div>`;
   $('#edit').addEventListener('click', () => openEditCrate(c));
@@ -1934,15 +2009,21 @@ function renderCrate(id) {
   }));
   const plList = () => crateOrdered(c); // la playlist segue l'ordine della crate (BPM crescente o a mano)
   const st = plStatus(c, plList());
-  // playlist collegata: due bottoni uguali, Aggiorna e Apri; sotto, piccolo, cosa manca (solo se non è sincronizzata)
-  $('#pl').textContent = st ? '↻ Aggiorna playlist' : '♫ Crea playlist';
+  // tutto su una riga: logo, stato della playlist e, se è collegata, due bottoni uguali (Aggiorna e Apri)
+  $('#pl').textContent = st ? 'Aggiorna' : 'Crea';
+  $('#pl').title = st ? 'Aggiorna la playlist su YouTube' : 'Crea una playlist su YouTube';
   if (st) {
     $('#pl-yt').href = st.url;
     $('#pl-yt').hidden = false;
-    const todo = [st.ok ? '✓ sincronizzata' : '', st.added && `${st.added} da aggiungere`, st.removed && `${st.removed} da togliere`,
-      st.order && 'ordine cambiato', st.noVideo && `${st.noVideo} senza video`].filter(Boolean).join(' · ');
-    $('#pl-st').textContent = 'Playlist: ' + todo;
-    $('#pl-st').hidden = st.ok;
+    const el = $('#pl-st');
+    const parts = (f) => [st.added && f[0], st.removed && f[1], st.order && 'ordine cambiato', st.noVideo && `${st.noVideo} senza video`].filter(Boolean).join(' · ');
+    const full = parts([`${st.added} da aggiungere`, `${st.removed} da togliere`]);
+    // una cosa sola: per esteso; di più: +2 · −1, per stare nella riga
+    const why = full.includes(' · ') ? parts([`+${st.added}`, `−${st.removed}`]) : full;
+    el.textContent = [st.ok ? '✓ sincronizzata' : '', why].filter(Boolean).join(' · ');
+    el.title = full;
+    el.classList.toggle('ok', st.ok);
+    el.hidden = false;
   }
   $('#pl').classList.toggle('stale', !!st && !st.ok);
   $('#pl').addEventListener('click', () => openPlaylist(c, plList(), () => renderCrate(id)));
@@ -1962,7 +2043,7 @@ function renderCrate(id) {
     emptyMsg: manual ? 'Crate vuota: aggiungi un disco o scegli i pezzi da All Tunes' : 'Nessun pezzo con questi generi',
     rerender: again,
     hand: handOrder(c, again),
-    onCount: (n) => setSub(`${kind} · ${n === total ? nPezzi(total) : `${n} di ${nPezzi(total)}`}`),
+    onCount: (n) => setSub(`${n === total ? nPezzi(total) : `${n} di ${nPezzi(total)}`} · ${kind}`),
   });
 }
 
@@ -2200,7 +2281,7 @@ function genreCounts() {
   const n = new Map();
   const add = (g) => n.set(g, (n.get(g) || 0) + 1);
   (state.data?.tunes || []).forEach((t) => splitG(t.generi).forEach(add));
-  (state.data?.crates || []).forEach((c) => splitG(c.regola).forEach(add));
+  (state.data?.crates || []).forEach((c) => parseRule(c.regola).forEach((x) => add(x.g)));
   return [...n.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map((x) => x[0]);
 }
 
