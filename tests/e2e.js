@@ -802,12 +802,17 @@ const server = http.createServer((req, res) => {
   {
     const titles = () => page.$$eval('#list .tune .title', (e) => e.map((x) => x.textContent));
     const bpmOrder = await titles();
-    check(await page.locator('#list .grip').count() === 0 && await page.locator('#list .lock .ic-unlock').count() === 1, 'lucchetto aperto: ordine per BPM, niente maniglie');
-    await page.click('#list .lock');
+    check(await page.locator('#list .grip').count() === 0 && (await page.textContent('#list .sort')) === 'BPM' && await page.locator('#list .toolbar .btn').count() === 1, 'un solo bottone di ordinamento: BPM, niente maniglie');
+    const sortBy = async (m) => { await page.click('#list .sort'); await page.click(`.modal.menu [data-m=${m}]`); };
+    const saved = async (f) => { for (let i = 0; i < 60 && !f(); i++) await page.waitForTimeout(50); return f(); };
+    await page.click('#list .sort');
+    check((await page.$$eval('.modal.menu .menu-b', (e) => e.map((x) => x.textContent))).join() === 'BPM crescente,Manuale,Annulla', 'il bottone offre BPM crescente e Manuale');
+    await shot('38-menu-ordinamento');
+    await page.click('.modal.menu [data-m=mano]');
     await page.waitForSelector('#list .grip');
     const crSh = () => { const d = SS.getSheetByName('Crates').data; const r = d.find((x) => x[1] === 'Sabato Disco'); return { mode: r[d[0].indexOf('ordinamento')], ord: r[d[0].indexOf('ordine')] }; };
-    check(crSh().mode === 'mano' && crSh().ord.split(',').length === 3, 'chiudendo il lucchetto l\'ordine di partenza (BPM) si salva nel foglio');
-    check(await page.isDisabled('#list .sort') && await page.locator('#list .lock .ic-lock').count() === 1, 'con il lucchetto chiuso il BPM non si può scegliere');
+    check(await saved(() => crSh().mode === 'mano' && crSh().ord.split(',').length === 3) && JSON.stringify(await titles()) === JSON.stringify(bpmOrder), 'Manuale, la prima volta: si parte dall\'ordine per BPM, salvato nel foglio');
+    check((await page.textContent('#list .sort')) === 'Manuale', 'il bottone dice Manuale');
     // trascino l'ultimo pezzo in cima dalla maniglia
     const from = await page.locator('#list .tune').nth(2).locator('.grip').boundingBox();
     const top = await page.locator('#list .tune').nth(0).boundingBox();
@@ -834,15 +839,28 @@ const server = http.createServer((req, res) => {
     await page.reload();
     await page.waitForSelector('#list .tune');
     check(JSON.stringify(await titles()) === JSON.stringify(moved), 'l\'ordine a mano resta dopo aver riaperto l\'app');
-    // aprendo il lucchetto si torna ai BPM, richiudendolo torna l'ordine a mano
-    await page.click('#list .lock');
-    await page.waitForFunction(() => !document.querySelector('#list .grip') && !document.querySelector('#list .sort').disabled);
-    check(JSON.stringify(await titles()) === JSON.stringify(bpmOrder) && crSh().ord === ids.join(','), 'lucchetto aperto: di nuovo per BPM, l\'ordine a mano resta salvato');
-    await page.click('#list .lock');
-    await page.waitForSelector('#list .grip');
-    check(JSON.stringify(await titles()) === JSON.stringify(moved), 'richiudendo il lucchetto torna l\'ordine a mano');
-    await page.click('#list .lock');
-    await page.waitForFunction(() => !document.querySelector('#list .grip'));
+    // si torna ai BPM e poi di nuovo a Manuale: l'app ricorda l'ultimo ordine a mano
+    await sortBy('bpm');
+    check(await page.locator('#list .grip').count() === 0 && JSON.stringify(await titles()) === JSON.stringify(bpmOrder)
+      && await saved(() => crSh().mode === '') && crSh().ord === ids.join(','), 'BPM crescente: maniglie via, l\'ordine a mano resta salvato');
+    await sortBy('mano');
+    check(JSON.stringify(await titles()) === JSON.stringify(moved), 'di nuovo Manuale: torna l\'ultimo ordine a mano');
+    // rete lenta: sposto un pezzo e torno subito ai BPM prima che il server risponda; vince l'ultima scelta
+    const slow = async (route) => { await new Promise((r) => setTimeout(r, 400)); await route.fallback(); };
+    await page.route('**/exec', slow);
+    const g2 = await page.locator('#list .tune').nth(0).locator('.grip').boundingBox();
+    const low = await page.locator('#list .tune').nth(2).boundingBox();
+    await page.mouse.move(g2.x + 8, g2.y + g2.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(g2.x + 8, low.y + low.height - 4, { steps: 15 });
+    await page.mouse.up();
+    const last = await page.$$eval('#list .tune', (e) => e.map((x) => x.dataset.id));
+    await page.waitForTimeout(450); // il click fantasma dopo il trascinamento viene scartato
+    await sortBy('bpm');
+    check(await saved(() => crSh().mode === '' && crSh().ord === last.join(',')) && last.join() !== ids.join(), 'rete lenta: spostamento e ritorno ai BPM salvati in ordine, nessuno perso');
+    await page.waitForTimeout(500);
+    check(crSh().mode === '', 'il salvataggio in ritardo non riporta la crate su Manuale');
+    await page.unroute('**/exec', slow);
   }
 
   console.log('Modifica della crate dinamica dalla testata');
