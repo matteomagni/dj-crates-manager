@@ -507,7 +507,7 @@ const server = http.createServer((req, res) => {
   const chips = await page.$$eval('#gf .gf', (e) => e.map((x) => x.textContent));
   check(JSON.stringify(chips) === '["dub","funk","italo disco","soul"]' || chips.includes('funk'), `chips dei generi sopra la lista: ${chips}`);
   await page.click('#gf [data-g="funk"]');
-  check(await page.locator('#list .tune').count() === 2 && (await page.textContent('#sub')) === '2 di 4 pezzi', 'tocco "funk": restano i 2 pezzi funk');
+  check(await page.locator('#list .tune').count() === 2 && (await page.textContent('#sub')) === '2 di 4', 'tocco "funk": restano i 2 pezzi funk');
   await page.click('#gf [data-g="dub"]');
   check(await page.locator('#list .tune').count() === 3, 'tocco anche "dub": pezzi con almeno uno dei due generi (3)');
   await page.fill('.toolbar input', 'battute');
@@ -960,7 +960,7 @@ const server = http.createServer((req, res) => {
   console.log('Modifica della crate dinamica dalla testata');
   {
     const n0 = await page.locator('#list .tune').count();
-    check((await page.textContent('#sub')) === n0 + ' pezzi · Dinamica: disco', `sotto il titolo tipo, regola e pezzi: ${await page.textContent('#sub')}`);
+    check((await page.textContent('#sub')) === n0 + ' · Dinamica: disco', `sotto il titolo tipo, regola e pezzi: ${await page.textContent('#sub')}`);
     await page.click('#edit');
     await page.waitForSelector('.modal #cgc');
     await page.click('.modal #cgc [data-g=funk]');
