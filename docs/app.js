@@ -1251,7 +1251,7 @@ const parenText = (s) => (String(s || '').match(/\((.*?)\)|\[(.*?)\]/g) || []).m
 
 /** Tipi di versione riconosciuti nei titoli. */
 const VERSIONS = {
-  long: /\b(extended|12inch|club (mix|version)|maxi|long (version|mix)|full (length|version)|disco (mix|version)|special (disco )?(mix|version)|original (mix|version)|album version|vocal mix)\b/,
+  long: /\b(extended|12inch|club (mix|version)|maxi|long (version|mix)|full (length|version)|disco (mix|version)|special (disco )?(mix|version))\b/,
   short: /\b(radio (edit|mix|version)|7inch|single (edit|version|mix)|short (edit|version)|(?<!re )edit)\b/,
   remix: /\b(remix|rmx|rework|re edit|reedit|bootleg|mashup)\b/,
   dub: /\bdub\b/,
@@ -1275,6 +1275,11 @@ function tuneDur(t) {
   const d = state.data.discs.find((x) => x.disc_id === t.disc_id);
   const tr = d && (d.tracks || []).find((x) => String(x.posizione) === String(t.posizione));
   return tr ? secs(tr.durata) : 0;
+}
+/** Titolo del disco del pezzo (es. "Love Train (Remixes)"), per capire la versione se il pezzo non la dice. */
+function tuneDiscTitle(t) {
+  const d = state.data.discs.find((x) => x.disc_id === t.disc_id);
+  return d ? String(d.titolo || '') : String(t.disco || '').split(' – ').slice(1).join(' – ');
 }
 function tuneYear(t) {
   const d = state.data.discs.find((x) => x.disc_id === t.disc_id);
@@ -1318,16 +1323,19 @@ function scoreCand(t, c) {
   const arts = artWords(t);
   const aHit = arts.length ? arts.filter((w) => cAll.includes(w)).length / arts.length : 1;
   s += aHit >= 0.5 ? 25 : -25;
-  // la versione scritta sul disco
-  const want = versionsOf(t.titolo);
+  // la versione: prima quella scritta nel titolo del pezzo, poi quella nel titolo del disco;
+  // se nessuno dei due la dice, va bene la versione "semplice", senza preferire le extended
+  const wantT = versionsOf(t.titolo);
+  const want = wantT.size ? wantT : versionsOf(tuneDiscTitle(t));
+  const wHit = wantT.size ? 20 : 12, wMiss = wantT.size ? -15 : -8;
   const have = versionsOf(c.title.replace(/\[?(official|audio|video|hq|hd|remaster(ed)?)[^\])]*\]?/gi, ' '));
   const pt = words(parenText(t.titolo)).filter((w) => !['mix', 'version', 'the', 'original'].includes(w));
   const ptHit = pt.length > 0 && pt.filter((w) => cTitle.includes(w)).length / pt.length >= 0.6;
   if (pt.length) s += ptHit ? 30 : -10; // es. "(Larry Levan Mix)": quel mix e non un altro
-  // radio edit e 7" non sono scartati: valgono come una versione qualsiasi
-  const pen = { long: 15, short: 0, remix: -20, dub: -15, instr: -15, acap: -30, live: -35, medley: -50, bad: -70 };
+  // versioni non richieste: extended e radio edit/7" perdono poco, remix e dub di più
+  const pen = { long: -10, short: -5, remix: -20, dub: -15, instr: -15, acap: -30, live: -35, medley: -50, bad: -70 };
   Object.keys(pen).forEach((k) => {
-    if (want.has(k)) s += have.has(k) ? 20 : (k === 'long' ? -10 : -15);
+    if (want.has(k)) s += have.has(k) ? wHit : wMiss;
     else if (have.has(k) && !(ptHit && ['long', 'remix', 'dub'].includes(k))) s += pen[k];
   });
   // live, cover, karaoke e mix lunghi: scartati anche se la durata torna (si possono scegliere a mano)
@@ -1338,8 +1346,6 @@ function scoreCand(t, c) {
     if (target) {
       const d = Math.abs(c.dur - target);
       s += d <= 8 ? 30 : d <= 20 ? 20 : d <= 45 ? 8 : -Math.min(40, d / 8);
-    } else if (!want.has('short')) {
-      s += Math.max(-10, Math.min(12, (c.dur - 240) / 30)); // senza durata: meglio la più lunga
     }
     if (c.dur > 900 && (!target || target < 600)) s -= 50;   // album interi, mixati
   }

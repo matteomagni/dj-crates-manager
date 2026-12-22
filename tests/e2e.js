@@ -840,6 +840,27 @@ const server = http.createServer((req, res) => {
   check(ylt.sel.includes('★') && !ylt.warn, 'versione extended con la durata del disco: ★');
   check(ysj.sel.startsWith('Slow Jam (7" Version)') && ysj.warn, `Slow Jam: va bene il 7" (non la live con la stessa durata del disco né il mix di un'ora), segnato da controllare: ${ysj.sel}`);
   check(ytLog.filter((x) => x.startsWith('search:')).length === 3, 'una ricerca YouTube per pezzo');
+  {
+    // la versione: titolo del pezzo, poi titolo del disco, poi la durata; niente extended "di default"
+    const best = await page.evaluate(() => {
+      state.data.discs.push({ disc_id: 'tst1', titolo: 'Greatest Hits', anno: '', tracks: [{ posizione: 'A1', durata: '' }, { posizione: 'A2', durata: '7:05' }] },
+        { disc_id: 'tst2', titolo: 'Ride On Time (Extended Versions)', anno: '', tracks: [{ posizione: 'A1', durata: '' }] });
+      const cands = [{ title: 'Ride On Time (Extended Mix)', channel: 'Black Box - Topic', dur: 420 }, { title: 'Ride On Time', channel: 'Black Box - Topic', dur: 236 }, { title: 'Ride On Time (Radio Edit)', channel: 'Black Box - Topic', dur: 215 }];
+      const pick = (t) => cands.map((c) => ({ c, s: scoreCand(t, c) })).sort((a, b) => b.s - a.s)[0].c.title;
+      const out = {
+        plain: pick({ titolo: 'Ride On Time', artista: 'Black Box', disc_id: 'tst1', posizione: 'A1' }),
+        byDur: pick({ titolo: 'Ride On Time', artista: 'Black Box', disc_id: 'tst1', posizione: 'A2' }),
+        byDisc: pick({ titolo: 'Ride On Time', artista: 'Black Box', disc_id: 'tst2', posizione: 'A1' }),
+        byTitle: pick({ titolo: 'Ride On Time (Radio Edit)', artista: 'Black Box', disc_id: 'tst2', posizione: 'A1' }),
+      };
+      state.data.discs = state.data.discs.filter((d) => !d.disc_id.startsWith('tst'));
+      return out;
+    });
+    check(best.plain === 'Ride On Time', `senza versione né durata vince la versione semplice, non l'extended: ${best.plain}`);
+    check(best.byDur === 'Ride On Time (Extended Mix)', `con la durata del disco (7:05) vince il video lungo uguale: ${best.byDur}`);
+    check(best.byDisc === 'Ride On Time (Extended Mix)', `"Extended Versions" nel titolo del disco: vince l'extended: ${best.byDisc}`);
+    check(best.byTitle === 'Ride On Time (Radio Edit)', `il titolo del pezzo vince su quello del disco: ${best.byTitle}`);
+  }
   // scelgo a mano la live per Slow Jam
   const sjSel = page.locator('.modal .pl-rows li', { hasText: 'Slow Jam' }).locator('select');
   await sjSel.selectOption({ label: await sjSel.locator('option', { hasText: 'Live At Wembley' }).textContent() });
@@ -866,7 +887,7 @@ const server = http.createServer((req, res) => {
   // cambiando titolo il link salvato si cancella e la playlist risulta da aggiornare
   await page.click('[data-tab=tunes]');
   await page.locator('.tune', { hasText: 'Slow Jam' }).click();
-  await page.fill('.modal [data-k=titolo]', 'Slow Jam (Long Version)');
+  await page.fill('.modal [data-k=titolo]', 'Slow Jam (2024 Remaster)');
   await page.click('.modal [data-a=save]');
   await page.waitForFunction(() => !document.querySelector('.modal'));
   const ytCol = SS.getSheetByName('All Tunes').data[0].indexOf('youtube');
@@ -883,7 +904,7 @@ const server = http.createServer((req, res) => {
   await page.click('#pl');
   await page.waitForSelector('.modal .pl-rows');
   const sLog = ytLog.filter((x) => x.startsWith('search:'));
-  check(sLog.length === 5 && sLog[3] === 'search:Sunshine Band Slow Jam (Long Version)' && sLog[4] === 'search:Slow Jam Sunshine Band The Groove', `cerca solo il pezzo senza video; la prima ricerca dà solo un mix di un'ora, la seconda (senza parentesi, artista completo) trova il pezzo: ${sLog.slice(3).join(' | ')}`);
+  check(sLog.length === 5 && sLog[3] === 'search:Sunshine Band Slow Jam (2024 Remaster)' && sLog[4] === 'search:Slow Jam Sunshine Band The Groove', `cerca solo il pezzo senza video; la prima ricerca dà solo un mix di un'ora, la seconda (senza parentesi, artista completo) trova il pezzo: ${sLog.slice(3).join(' | ')}`);
   check((await page.textContent('#pl-go')) === 'Aggiorna playlist (3)' && !(await page.isVisible('#pl-name')), 'scheda di aggiornamento, senza nome da scegliere');
   const nBefore = ytLog.filter((x) => x.startsWith('playlist:')).length;
   await page.click('#pl-go');

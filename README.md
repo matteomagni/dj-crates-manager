@@ -183,9 +183,10 @@ e ti mostra cosa ha trovato prima di creare la playlist (non in elenco: la vede 
 
 Come sceglie la versione:
 - titolo e artista devono corrispondere;
-- se sul disco c'è scritta una versione (`Extended Mix`, `Dub`, `12" Version`, `Larry Levan Mix`…) cerca quella;
-- se non c'è scritto niente preferisce le versioni lunghe (extended, 12", club, disco mix), ma accetta
-  anche radio edit e 7"; scarta live, cover, karaoke e mix lunghi (album interi, DJ mix);
+- prima conta la versione scritta nel **titolo del pezzo** (`Extended Mix`, `Dub`, `12" Version`, `Larry Levan Mix`…);
+- se il pezzo non dice niente, quella nel **titolo del disco** (es. "… (Extended Versions)", "… (Remixes)");
+- se nessuno dei due la dice, va bene la versione semplice: extended, radio edit e 7" perdono un po' di punti,
+  remix e dub di più; live, cover, karaoke e mix lunghi (album interi, DJ mix) sono scartati;
 - se Discogs conosce la durata del pezzo, vince il video con la durata più vicina (la prova più affidabile);
 - tra video con la versione giusta vince l'**audio migliore**: prima l'audio ufficiale delle etichette
   (canali "… - Topic", quelli di YouTube Music), poi i canali ufficiali dell'artista o VEVO, gli upload in HD
