@@ -758,6 +758,16 @@ const server = http.createServer((req, res) => {
   await page.click('.modal [data-a=cancel]');
   await page.waitForSelector('#pl-yt:not([hidden])');
   check((await page.textContent('#pl')) === 'Aggiorna' && (await page.textContent('#pl-yt')) === 'Apri' && (await page.textContent('#pl-st')) === 'sincronizzata', 'la crate ora è collegata alla playlist: bottoni "Aggiorna" e "Apri", stato sincronizzato');
+  // su Android i link YouTube passano da un intent, così si aprono nell'app YouTube e non in Chrome
+  check(await page.evaluate(() => ytIntent('https://www.youtube.com/playlist?list=PLtest1')) === 'intent://www.youtube.com/playlist?list=PLtest1#Intent;scheme=https;package=com.google.android.youtube;S.browser_fallback_url=https%3A%2F%2Fwww.youtube.com%2Fplaylist%3Flist%3DPLtest1;end', 'link YouTube → intent per l\'app YouTube, con il link normale come riserva');
+  check(await page.evaluate(() => ytIntent('https://music.youtube.com/watch?v=abc').includes('package=com.google.android.apps.youtube.music') && ytIntent('https://www.discogs.com/release/1') === ''), 'YouTube Music nella sua app, gli altri link restano come sono');
+  const ytClick = await page.evaluate(() => {
+    const go = [];
+    window.addEventListener('click', (e) => go.push(e.defaultPrevented), { once: true });
+    $('#pl-yt').click();
+    return go[0];
+  });
+  check(ytClick === true, 'il tocco su "Apri" non apre la playlist in Chrome');
   const crRow = SS.getSheetByName('Crates').data.find((r) => r[1] === 'Sabato Disco');
   check(crRow[5] === 'https://www.youtube.com/playlist?list=PLtest1' && crRow[6] === 'v8slowjamxx,v4nightfeve,v2lovetrain', 'playlist e video collegati alla crate nel foglio');
   await page.click('#pl');

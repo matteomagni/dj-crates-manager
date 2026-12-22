@@ -293,6 +293,30 @@ document.addEventListener('click', (e) => {
   const b = e.target.closest('.tag-pick [data-tag]');
   if (b) setTag(b.closest('.tag-pick'), b.dataset.tag, !b.classList.contains('on'));
 });
+
+/**
+ * Su Android un link https dentro l'app installata si apre in Chrome.
+ * Per i link YouTube passo da un intent: Android apre l'app YouTube (o YouTube Music),
+ * e se non è installata Chrome apre comunque il link normale.
+ */
+const YT_APPS = { 'music.youtube.com': 'com.google.android.apps.youtube.music' };
+function ytIntent(href) {
+  let u;
+  try { u = new URL(href); } catch { return ''; }
+  const host = u.hostname.replace(/^(www|m)\./, '');
+  if (!/^(youtube\.com|youtu\.be|music\.youtube\.com)$/.test(host) || !/^https?:$/.test(u.protocol)) return '';
+  const pkg = YT_APPS[host] || 'com.google.android.youtube';
+  return `intent://${u.host}${u.pathname}${u.search}#Intent;scheme=https;package=${pkg};`
+    + `S.browser_fallback_url=${encodeURIComponent(u.href)};end`;
+}
+document.addEventListener('click', (e) => {
+  if (!/Android/i.test(navigator.userAgent) || e.defaultPrevented) return;
+  const a = e.target.closest('a[href]');
+  const url = a && ytIntent(a.href);
+  if (!url) return;
+  e.preventDefault();
+  location.href = url;
+});
 document.addEventListener('keydown', (e) => {
   if (e.key !== 'Enter' || !e.target.classList?.contains('tag-new')) return;
   e.preventDefault();
