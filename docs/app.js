@@ -254,8 +254,8 @@ function tags(generi) {
 
 // ------------------------------------------------------------ tags (sotto i generi)
 
-/** Tag già pronti; "conscious" lo mette anche l'analisi del testo. */
-const DEFAULT_TAGS = ['conscious', 'uplifting'];
+/** Tag già pronti; "conscious" lo mette anche l'analisi del testo. I colori sono in styles.css ([data-tag]). */
+const DEFAULT_TAGS = ['conscious', 'uplifting', 'ganja tune'];
 
 /** Tutti i tag da proporre: quelli già pronti, poi quelli usati nei pezzi. */
 function allTags(extra = '') {
@@ -265,7 +265,7 @@ function allTags(extra = '') {
 
 /** Tag nella riga di un pezzo. */
 function tagChips(tg) {
-  return splitG(tg).map((g) => `<span class="tag t-tag${g === 'conscious' ? ' conscious' : ''}">${esc(g)}</span>`).join('');
+  return splitG(tg).map((g) => `<span class="tag t-tag" data-tag="${esc(g)}">${esc(g)}</span>`).join('');
 }
 
 /** Campo Tags: si toccano per accenderli o spegnerli; "+" ne aggiunge uno nuovo. */
@@ -453,7 +453,7 @@ function openLyrics(t, r, actions = []) {
     ? `<b>Claude:</b> ${(r.avvisi || []).length ? ic('warn') + esc(r.avvisi.join(', ')) : 'nessun avviso'}${r.conscious ? ' · conscious' : ''}${r.motivo ? `<br>${esc(r.motivo)}` : ''}`
     : j.avvisi.length
       ? `<b>${ic('warn')}Possibile: ${esc(j.avvisi.join(', '))}</b><br>È un suggerimento dell'elenco di parole: leggi il testo e decidi tu.`
-      : `Nessun avviso dall'elenco di parole${j.conscious ? ' · <b class="ok">conscious</b>' : ''}.`;
+      : `Nessun avviso dall'elenco di parole${j.conscious ? ' · <b class="m-conscious" style="color: var(--m)">conscious</b>' : ''}.`;
   const m = modal(`
     <h2>${esc(t.titolo)}</h2>
     <p class="hint">${esc(t.artista)}${r.fonte === 'incollato a mano' ? ' · testo incollato a mano' : r.fonte ? ' · testo da ' + esc(r.fonte) : ''}</p>
@@ -1020,7 +1020,7 @@ function renderScanStep() {
       </div>
       <div class="review">${f.review.map((t, i) => `
         <div class="card" data-i="${i}">
-          <div class="pos">${esc(t.posizione)}${t.lyr && t.lyr.conscious ? '<span class="tag conscious" title="conscious: aggiunto ai tag">conscious</span>' : ''}</div>
+          <div class="pos">${esc(t.posizione)}${t.lyr && t.lyr.conscious ? '<span class="tag t-tag" data-tag="conscious" title="conscious: aggiunto ai tag">conscious</span>' : ''}</div>
           <label class="f">Titolo</label><input type="text" data-k="titolo" value="${esc(t.titolo)}">
           <label class="f">Artista</label><input type="text" data-k="artista" value="${esc(t.artista)}">
           <label class="f">Generi (separati da virgola)</label><input type="text" data-k="generi" autocapitalize="none" class="g-in" value="${esc(t.generi)}">

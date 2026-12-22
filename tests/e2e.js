@@ -297,7 +297,7 @@ const server = http.createServer((req, res) => {
   check(bpm1 === '', 'A2: Deezer dà bpm 0 → campo vuoto');
   check(await page.inputValue('.card[data-i="0"] [data-k=generi]') === 'disco, funk', 'generi proposti dagli stili Discogs, in minuscolo');
   check(await page.inputValue('.card[data-i="0"] [data-k=tags]') === 'conscious' && await page.isVisible('.card[data-i="0"] .tp.on[data-tag=conscious]'), 'tag "conscious" acceso dall\'analisi del testo');
-  check((await page.$$eval('.card[data-i="1"] .tp', (e) => e.map((x) => x.dataset.tag))).join() === 'conscious,uplifting', 'tag già pronti: conscious, uplifting');
+  check((await page.$$eval('.card[data-i="1"] .tp', (e) => e.map((x) => x.dataset.tag))).join() === 'conscious,uplifting,ganja tune', 'tag già pronti: conscious, uplifting, ganja tune');
   await page.click('.card[data-i="1"] .tp[data-tag=uplifting]');
   await page.fill('.card[data-i="1"] .tag-new', 'Peak Time');
   await page.press('.card[data-i="1"] .tag-new', 'Enter');
@@ -306,7 +306,7 @@ const server = http.createServer((req, res) => {
   await shot('29-tags');
 
   await shot('23-conscious');
-  check((await page.textContent('.card[data-i="0"] .pos .tag.conscious')) === 'conscious' && await page.locator('.card[data-i="0"] .lyr.warn').count() === 0 && (await page.textContent('.card[data-i="0"] .lyr')).includes('nessun avviso'), 'A1: testo conscious da LRCLIB: etichetta in cima, nessun ⚠');
+  check((await page.textContent('.card[data-i="0"] .pos .tag[data-tag=conscious]')) === 'conscious' && await page.locator('.card[data-i="0"] .lyr.warn').count() === 0 && (await page.textContent('.card[data-i="0"] .lyr')).includes('nessun avviso'), 'A1: testo conscious da LRCLIB: etichetta in cima, nessun ⚠');
   check((await page.textContent('.card[data-i="1"] .lyr')).includes('Strumentale'), 'A2: strumentale secondo LRCLIB');
   // tap tempo su A2: 120 BPM = un tocco ogni 500 ms
   await page.click('.card[data-i="1"] [data-tap]');
@@ -376,7 +376,7 @@ const server = http.createServer((req, res) => {
   await page.click('.card[data-i="1"] [data-lyr-open]');
   await page.click('.lyrics-modal [data-x="0"]'); // Rimetti l'avviso
   check((await page.textContent('.card[data-i="1"] .lyr.warn')).includes('omofobia'), 'e rimetterlo');
-  check(await page.locator('.card[data-i="1"] .tag.conscious').count() === 0, 'B2: un testo omofobo non è mai conscious');
+  check(await page.locator('.card[data-i="1"] .tag[data-tag=conscious]').count() === 0, 'B2: un testo omofobo non è mai conscious');
   await page.locator('.card[data-i="1"] .lyr.warn').scrollIntoViewIfNeeded();
   await shot('22-avviso-testo');
   await page.click('#save');
@@ -393,7 +393,7 @@ const server = http.createServer((req, res) => {
     check(row('Slow Jam')[col] === 'omofobia, violenza, volgare' && row('Love Train (Extended Mix)')[col] === '' && row('Love Train (Extended Mix)')[5] === 'disco, funk' && row('Love Train (Extended Mix)')[all0.indexOf('tags')] === 'conscious' && row('Night Fever (Dub)')[all0.indexOf('tags')] === 'uplifting, peak time', 'avvisi nella colonna "avvisi", conscious e gli altri tag nella colonna "tags"');
     const tags = await page.locator('.tune', { hasText: 'Slow Jam' }).locator('.tag.warn').allTextContents();
     check(tags.join('|') === 'omofobia|violenza|volgare' && await page.locator('.tune .tag.warn .ic-warn').count() === 3, `avvisi rossi nella riga del pezzo: ${tags.join(' ')}`);
-    check(await page.locator('.tune', { hasText: 'Love Train' }).locator('.tag.conscious').count() === 1, 'tag conscious evidenziato nella riga');
+    check(await page.locator('.tune', { hasText: 'Love Train' }).locator('.tag[data-tag=conscious]').count() === 1, 'tag conscious evidenziato nella riga');
     await page.fill('.toolbar input', 'omofobia');
     check(await page.locator('.tune').count() === 1, 'la ricerca trova anche gli avvisi');
     await page.fill('.toolbar input', '');

@@ -252,9 +252,8 @@ body.has-fab .toast { bottom: calc(156px + env(safe-area-inset-bottom)); }
 .menu-b.cancel { text-align: center; color: var(--muted); border: 0; }
 
 /* testi: avvisi e conscious */
-:root { --m-omofobia: #ff5a5a; --m-violenza: #ff8a3d; --m-volgare: #e0b23a; --m-conscious: #4fd18b; }
+:root { --m-omofobia: #ff5a5a; --m-violenza: #ff8a3d; --m-volgare: #b78cff; --m-conscious: #ffd23f; }
 .tune .tag.warn { background: rgba(255, 90, 90, .18); color: var(--danger); }
-.tune .tag.conscious, .review .tag.conscious { background: rgba(79, 209, 139, .18); color: var(--ok); }
 .review .pos .tag { display: inline-block; font-size: 11px; font-weight: 600; line-height: 17px; padding: 0 8px; margin-left: 8px; border-radius: 99px; vertical-align: 2px; }
 .lyr { margin-top: 10px; padding: 8px 10px; border-radius: 8px; font-size: 13px; }
 .lyr.none { color: var(--muted); background: var(--card2); }
@@ -292,11 +291,18 @@ textarea { width: 100%; background: var(--card); color: var(--text); border: 1px
 .lyrics.full { max-height: 60vh; }
 /* tags */
 .tune .tag.t-tag { background: none; border: 1px solid var(--line); color: var(--muted); }
-.tune .tag.t-tag.conscious { border-color: rgba(79, 209, 139, .5); background: rgba(79, 209, 139, .12); color: var(--ok); }
+/* colori dei tag: ganja tune verde, uplifting azzurro, conscious giallo */
+[data-tag="ganja tune"] { --tc: #4fd18b; }
+[data-tag="uplifting"] { --tc: #5ec8ff; }
+[data-tag="conscious"] { --tc: #ffd23f; }
 .tag-pick { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .chip.tp { border: 1px solid var(--line); padding: 6px 12px; font-size: 13px; cursor: pointer; background: none; color: var(--muted); }
 .chip.tp.on { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 600; }
-.chip.tp.on[data-tag="conscious"] { background: var(--ok); border-color: var(--ok); color: #06210f; }
+.tag.t-tag:is([data-tag="ganja tune"], [data-tag="uplifting"], [data-tag="conscious"]) {
+  border-color: color-mix(in srgb, var(--tc) 50%, transparent); background: color-mix(in srgb, var(--tc) 14%, transparent); color: var(--tc);
+}
+.chip.tp:is([data-tag="ganja tune"], [data-tag="uplifting"], [data-tag="conscious"]) { color: var(--tc); border-color: color-mix(in srgb, var(--tc) 45%, transparent); }
+.chip.tp.on:is([data-tag="ganja tune"], [data-tag="uplifting"], [data-tag="conscious"]) { background: var(--tc); border-color: var(--tc); color: #10140a; }
 .tag-pick .tag-new { width: 96px; flex: none; padding: 6px 10px; font-size: 13px; border-radius: 99px; min-height: 0; }
 
 /* ordine a mano nelle crate: maniglie sulle righe */
