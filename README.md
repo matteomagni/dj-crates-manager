@@ -78,7 +78,10 @@ Ogni modifica pubblicata in `docs/` sul branch master aggiorna l'app.
     fuori sempre, anche con OR: `(soul OR disco) AND NOT funk`. Sotto vedi la regola scritta e quanti pezzi trova.
     Nel tab Crates del foglio: `regola` = `soul, !funk`, `operatore` = `and` oppure vuoto (OR);
   - *manuale*: oltre al + flottante, puoi scegliere pezzi già in collezione con "+ Scegli pezzi da All Tunes".
-  - In alto nella crate: **‹** torna all'elenco, sotto il nome tipo e numero di pezzi. Con **✎** cambi nome e,
+  - In alto nella crate: **‹** torna all'elenco, sotto il nome numero di pezzi, tempo totale e tipo
+    (es. "16 · 1h 12m · Manuale"; lo stesso tempo è anche nell'elenco delle crate). Il tempo somma le durate della
+    tracklist di Discogs: se a qualche pezzo manca, il totale finisce con **+** (es. "1h 12m+"), cioè è il minimo.
+    Con ricerca o filtri attivi conta solo i pezzi mostrati. Con **✎** cambi nome e,
     nelle dinamiche, i generi/tag della regola (il tab del foglio si aggiorna). **🗑** elimina la crate.
     Il **+** flottante in una crate manuale chiede se aggiungere un disco o scegliere pezzi da All Tunes.
     La riga con il logo YouTube dice se la playlist è sincronizzata o cosa è cambiato (`+2 −1` = 2 pezzi da aggiungere,

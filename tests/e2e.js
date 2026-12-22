@@ -964,7 +964,12 @@ const server = http.createServer((req, res) => {
   console.log('Modifica della crate dinamica dalla testata');
   {
     const n0 = await page.locator('#list .tune').count();
-    check((await page.textContent('#sub')) === n0 + ' · Dinamica: disco', `sotto il titolo tipo, regola e pezzi: ${await page.textContent('#sub')}`);
+    check(/^\d+ · \d+ min\+? · Dinamica: disco$/.test(await page.textContent('#sub')) && (await page.textContent('#sub')).startsWith(n0 + ' · '), `sotto il titolo pezzi, tempo totale, tipo e regola: ${await page.textContent('#sub')}`);
+    const tot = await page.evaluate(() => {
+      const one = state.data.tunes.find((t) => tuneDur(t));
+      return { one: one ? totDur([one]) : 'x', miss: one ? totDur([one, { disc_id: 'nessuno', posizione: 'Z9' }]) : 'x', none: totDur([{ disc_id: 'nessuno', posizione: 'Z9' }]), long: fmtTot(3900) };
+    });
+    check(/^\d+ min$/.test(tot.one) && tot.miss === tot.one + '+' && tot.none === '' && tot.long === '1h 05m', `tempo totale: pezzi senza durata danno "+", nessuna durata niente: ${JSON.stringify(tot)}`);
     await page.click('#edit');
     await page.waitForSelector('.modal #cgc');
     await page.click('.modal #cgc [data-g=funk]');
