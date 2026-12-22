@@ -97,6 +97,14 @@ Quando `apps-script/Code.gs` cambia:
 L'URL resta lo stesso. Alla prima richiesta lo script aggiunge da solo al foglio le colonne nuove
 e aggiorna le formule dei tab crate; i dati esistenti non vengono toccati.
 
+### Tags
+Sotto i generi, nella revisione e nella scheda del pezzo: tocca un tag per accenderlo o spegnerlo, scrivine uno nuovo
+in **+ tag** (Invio). Già pronti: **conscious** (lo accende anche il controllo dei testi) e **uplifting**; i tag che usi
+vengono proposti anche negli altri pezzi. Nelle liste i tag hanno il bordo, i generi lo sfondo pieno.
+I tag funzionano come i generi nei filtri sopra le liste, nella ricerca e nelle **crate dinamiche**
+(una crate con regola `uplifting` prende i pezzi con quel tag). Nel foglio sono la colonna `tags` di All Tunes.
+Aggiornando lo script, i pezzi che avevano "conscious" tra i generi lo ritrovano tra i tag.
+
 ### Generi
 Più generi per pezzo, separati da virgola: `disco, funk`. I generi sono **sempre in minuscolo**:
 se scrivi `Disco` diventa `disco`, e lo script converte anche quelli già presenti nel foglio.
@@ -116,12 +124,13 @@ Quando scegli i pezzi di un disco, dopo i BPM l'app cerca il testo di ogni pezzo
   Gli avvisi si salvano nella colonna `avvisi` di All Tunes e compaiono in rosso sotto il pezzo nelle liste
   (la ricerca li trova: cerca "omofobia"). Si correggono dalla scheda del pezzo.
 - etichetta verde **conscious** in cima alla scheda se il testo parla di giustizia sociale, diritti, uguaglianza, antirazzismo o pace:
-  il genere **conscious** viene aggiunto in automatico (puoi toglierlo dai generi), così puoi farci una crate dinamica.
-  Un pezzo con parole omofobe non è mai conscious.
-- "Testo non trovato online" o "Strumentale" quando non c'è niente da valutare.
+  il tag **conscious** si accende da solo (vedi **Tags** più sotto; puoi spegnerlo). Un pezzo con parole omofobe non è mai conscious.
+- "Testo non trovato online" o "Strumentale" quando non c'è niente da valutare: **Incolla il testo** e lo copi tu
+  (da Shazam, dal libretto del disco…). Il testo incollato viene controllato come gli altri e resta salvato nel foglio
+  (colonna `testo` di All Tunes), così i controlli successivi lo usano senza cercarlo di nuovo.
 
-**Pezzi già in collezione:** nella scheda di un pezzo, **Testo** apre il testo completo e **Usa questi avvisi** li copia
-nella scheda (poi Salva). Per più pezzi: tieni premuto un pezzo → Seleziona (o "Tutti") → **⚠ Testi**: vedi per ogni pezzo
+**Pezzi già in collezione:** nella scheda di un pezzo, **Testo** apre il testo completo (o, se non si trova, **Incolla il testo**)
+e **Usa questi avvisi** li copia nella scheda (poi Salva). Per più pezzi: tieni premuto un pezzo → Seleziona (o "Tutti") → **⚠ Testi**: vedi per ogni pezzo
 cosa cambierebbe (avvisi di prima → nuovi, + conscious), apri il testo con **Leggi** e applichi solo quelli spuntati.
 
 **L'elenco di parole** è nel tab **Parole** del foglio e si modifica dall'app: **Impostazioni → ⚠ Parole da segnalare nei testi**.
@@ -135,7 +144,8 @@ che stai modificando (parte dall'ultimo testo che hai aperto). Poi **Salva elenc
 
 I testi vengono da **LRCLIB** (lrclib.net) e, se lì non c'è, da **lyrics.ovh**: entrambi gratuiti e senza chiave.
 Cerca il titolo senza le parentesi (`Love Train (Extended Mix)` → `Love Train`), prima con l'artista completo e poi con il primo.
-Su 30 pezzi reggae e dancehall provati ha trovato 27 testi. Per dub, version e strumentali spesso non trova niente, ed è normale.
+Su 50 pezzi reggae e dancehall provati ne ha trovati 40; mancano soprattutto dancehall più recenti
+(Vybz Kartel, "Grudge Me" di General Levy, "Ruff Ryder" di Mr. Vegas). Per quelli: Incolla il testo. Per dub, version e strumentali spesso non trova niente, ed è normale.
 
 Facoltativo: con la proprietà dello script **`ANTHROPIC_API_KEY`** (una chiave API di Claude, a pagamento, separata
 dall'abbonamento Claude) il giudizio lo dà Claude invece dell'elenco di parole. I testi vengono mandati ad Anthropic,

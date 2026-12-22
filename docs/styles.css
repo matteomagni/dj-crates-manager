@@ -272,3 +272,11 @@ textarea { width: 100%; background: var(--card); color: var(--text); border: 1px
 .lyrics[hidden], .lyrics-modal h3[hidden] { display: none; }
 .lyrics .gap { color: var(--muted); }
 .lyrics.full { max-height: 60vh; }
+/* tags */
+.tune .tag.t-tag { background: none; border: 1px solid var(--line); color: var(--muted); }
+.tune .tag.t-tag.conscious { border-color: rgba(79, 209, 139, .5); background: rgba(79, 209, 139, .12); color: var(--ok); }
+.tag-pick { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.chip.tp { border: 1px solid var(--line); padding: 6px 12px; font-size: 13px; cursor: pointer; background: none; color: var(--muted); }
+.chip.tp.on { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 600; }
+.chip.tp.on[data-tag="conscious"] { background: var(--ok); border-color: var(--ok); color: #06210f; }
+.tag-pick .tag-new { width: 96px; flex: none; padding: 6px 10px; font-size: 13px; border-radius: 99px; min-height: 0; }
