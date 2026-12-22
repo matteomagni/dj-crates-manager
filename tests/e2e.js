@@ -846,7 +846,7 @@ const server = http.createServer((req, res) => {
   await page.click('#pl-go');
   await page.waitForSelector('#pl-open');
   await shot('14-playlist-creata');
-  check(ytLog.includes('playlist:Sabato 21/12:private') && JSON.stringify(ytLog.filter((x) => x.startsWith('item:'))) === '["item:v8slowjamxx","item:v4nightfeve","item:v2lovetrain"]', 'playlist YouTube privata con i video nell\'ordine della crate');
+  check(ytLog.includes('playlist:Sabato 21/12:unlisted') && JSON.stringify(ytLog.filter((x) => x.startsWith('item:'))) === '["item:v8slowjamxx","item:v4nightfeve","item:v2lovetrain"]', 'playlist YouTube non in elenco con i video nell\'ordine della crate');
   check((await page.getAttribute('#pl-open', 'href')) === 'https://www.youtube.com/playlist?list=PLtest1', 'link alla playlist YouTube');
   check(JSON.parse(await page.evaluate(() => localStorage.getItem('cd.data'))).tunes.filter((t) => t.youtube).length === 3, 'video scelti salvati nel foglio');
   await page.click('.modal [data-a=cancel]');
