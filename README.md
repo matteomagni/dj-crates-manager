@@ -73,12 +73,11 @@ Ogni modifica pubblicata in `docs/` sul branch master aggiorna l'app.
     Il **+** flottante in una crate manuale chiede se aggiungere un disco o scegliere pezzi da All Tunes.
     La riga con il logo YouTube dice se la playlist è sincronizzata o cosa è cambiato (`+2 −1` = 2 pezzi da aggiungere,
     1 da togliere), con **Aggiorna** e **Apri**; se non c'è ancora, **Crea**.
-  - **Ordine a mano** (crate manuali e dinamiche): tocca il lucchetto **🔓** accanto a BPM. Il lucchetto si chiude (**🔒**),
-    il BPM non si può più scegliere e su ogni pezzo compare la maniglia **⠿**: trascinala per spostare il pezzo.
-    Ogni spostamento si salva subito, senza bottone Salva. Si parte dall'ordine che vedevi (BPM crescente o decrescente);
-    i pezzi che entrano dopo vanno in fondo. Con una ricerca o un filtro per genere attivi le maniglie spariscono.
-    Toccando di nuovo il lucchetto si torna ai BPM, ma l'ordine a mano resta salvato e torna richiudendolo.
-    La playlist YouTube segue l'ordine della crate (a mano, se il lucchetto è chiuso).
+  - **Ordinamento** (crate manuali e dinamiche): il bottone accanto alla ricerca offre **BPM crescente** e **Manuale**.
+    Con Manuale su ogni pezzo compare una maniglia: trascinala per spostarlo. Ogni spostamento si salva da solo.
+    La prima volta si parte dall'ordine per BPM; i pezzi che entrano dopo vanno in fondo. Con una ricerca o un filtro
+    per genere attivi le maniglie spariscono. Tornando a BPM l'ultimo ordine manuale resta salvato: scegliendo di nuovo
+    Manuale lo ritrovi. La playlist YouTube segue l'ordinamento scelto.
 - **+ flottante** (in basso a destra in All Tunes, Crates e nella pagina di ogni crate): apre l'aggiunta di un disco.
   Da All Tunes o dall'elenco delle crate i pezzi vanno solo in All Tunes; dalla pagina di una crate vanno
   in All Tunes **e in quella crate**, e alla fine si torna alla crate.

@@ -20,8 +20,6 @@ const ICONS = {
   down: '<path d="M12 5v14M19 12l-7 7-7-7"/>',
   edit: '<path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/>',
   trash: '<path d="M3 6h18M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M10 11v6M14 11v6"/>',
-  lock: '<rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
-  unlock: '<rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 7.75-1.4"/>',
   grip: '<g fill="currentColor" stroke="none"><circle cx="9" cy="6" r="1.6"/><circle cx="15" cy="6" r="1.6"/><circle cx="9" cy="12" r="1.6"/><circle cx="15" cy="12" r="1.6"/><circle cx="9" cy="18" r="1.6"/><circle cx="15" cy="18" r="1.6"/></g>',
   play: '<path d="M7 4.5v15a1 1 0 0 0 1.5.86l12-7.5a1 1 0 0 0 0-1.72l-12-7.5A1 1 0 0 0 7 4.5Z" fill="currentColor"/>',
   disc: '<circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="3"/><path d="M12 12h.01"/>',
@@ -74,6 +72,7 @@ function setData(d) {
 async function write(action, payload, msg = 'Salvo…') {
   busy(msg);
   try {
+    await orderSaving; // prima gli ordini ancora in coda, o la risposta riporterebbe quello vecchio
     const d = await api(action, payload);
     setData(d);
     return d;
@@ -185,11 +184,11 @@ function crateTunes(c) {
   return tunes.filter((t) => ids.has(t.track_id));
 }
 
-/** La crate segue l'ordine scelto a mano (lucchetto chiuso) invece dei BPM. */
+/** La crate segue l'ordine scelto a mano invece dei BPM. */
 const byHand = (c) => !!c && c.ordinamento === 'mano';
 
 /**
- * Pezzi della crate nell'ordine in cui vanno mostrati: quello scelto a mano se il lucchetto è chiuso
+ * Pezzi della crate nell'ordine in cui vanno mostrati: quello a mano con Manuale
  * (i pezzi entrati dopo vanno in fondo, per BPM), altrimenti per BPM crescente.
  */
 function crateOrdered(c) {
@@ -505,19 +504,20 @@ function tuneRow(t, extra = '') {
 /**
  * Lista di pezzi con ricerca testuale e ordinamento per BPM (crescente di default).
  * key: identifica la lista per ricordare ricerca e ordinamento.
- * hand: ordine a mano (solo nelle crate) { on, filtered(), toggle(), move(ids) }. Con on la lista
+ * hand: ordinamento BPM/manuale (solo nelle crate) { on, filtered(), set(manuale), move(ids) }. Con on la lista
  *   resta nell'ordine di getList, il BPM non si può scegliere e le maniglie ⠿ spostano i pezzi;
  *   move riceve i track_id nel nuovo ordine. filtered(): c'è un filtro per genere attivo.
  */
 function mountList(root, key, getList, { extra, onRow, onExtra, emptyMsg, hand, onCount } = {}) {
   const st = state.lists[key] || (state.lists[key] = { q: '', desc: false });
   const on = !!(hand && hand.on);
-  const fixed = !!(hand && hand.fixed); // durante la selezione: ordine a mano, ma niente maniglie né lucchetto
+  const fixed = !!(hand && hand.fixed); // durante la selezione: ordine a mano, ma niente maniglie né scelta dell'ordinamento
   root.innerHTML = `
-    <div class="toolbar ${hand && !fixed ? 'with-hand' : ''}">
+    <div class="toolbar ${fixed ? 'only-q' : ''}">
       <input type="search" placeholder="Cerca titolo, artista, genere…" value="${esc(st.q)}" aria-label="Cerca">
-      <button class="btn sort" aria-label="Ordina per BPM" ${on ? 'disabled title="Ordine a mano: apri il lucchetto per ordinare per BPM"' : ''}>BPM${on ? '' : ic(st.desc ? 'down' : 'up')}</button>
-      ${hand && !fixed ? `<button class="btn lock ${on ? 'on' : ''}" aria-pressed="${on}" title="${on ? 'Ordine a mano bloccato: tocca per tornare ai BPM' : 'Ordina a mano'}" aria-label="${on ? 'Ordine a mano bloccato: tocca per tornare ai BPM' : 'Ordina a mano'}">${ic(on ? 'lock' : 'unlock')}</button>` : ''}
+      ${fixed ? '' : hand
+    ? `<button class="btn sort" aria-haspopup="menu" aria-label="Ordinamento: ${on ? 'manuale' : 'BPM crescente'}">${on ? 'Manuale' + ic('grip') : 'BPM' + ic('up')}</button>`
+    : `<button class="btn sort" aria-label="Ordina per BPM">BPM${ic(st.desc ? 'down' : 'up')}</button>`}
     </div>
     <p class="count" hidden></p>
     <ul class="tunes ${on ? 'by-hand' : ''}"></ul>`;
@@ -538,13 +538,12 @@ function mountList(root, key, getList, { extra, onRow, onExtra, emptyMsg, hand, 
       : `<li class="empty">${esc(st.q ? 'Nessun pezzo corrisponde alla ricerca' : (emptyMsg || 'Nessun pezzo'))}</li>`;
   };
   $('input', root).addEventListener('input', (e) => { st.q = e.target.value; draw(); });
-  $('.sort', root).addEventListener('click', (e) => {
-    if (on) return;
+  if (!fixed) $('.sort', root).addEventListener('click', (e) => {
+    if (hand) { sortMenu(hand); return; }
     st.desc = !st.desc;
     e.currentTarget.innerHTML = 'BPM' + ic(st.desc ? 'down' : 'up');
     draw();
   });
-  if (hand && !fixed) $('.lock', root).addEventListener('click', () => hand.toggle());
   ul.addEventListener('click', (e) => {
     const li = e.target.closest('.tune');
     if (!li) return;
@@ -2076,41 +2075,57 @@ function renderCrate(id) {
 
 /** Salvataggi dell'ordine a mano, uno dopo l'altro (si può trascinare di nuovo prima che il server risponda). */
 let orderSaving = Promise.resolve();
+let orderRev = 0; // cresce a ogni modifica dell'ordine
+
+/** Applica subito l'ordinamento alla copia locale e lo salva in coda, senza bloccare lo schermo. */
+function saveOrder(crateId, change) {
+  const cur = state.data.crates.find((x) => x.crate_id === crateId);
+  if (!cur) return;
+  cur.ordinamento = change.ordinamento;
+  if (change.ordine) cur.ordine = change.ordine.join(',');
+  setData(state.data);
+  orderRev++;
+  orderSaving = orderSaving
+    .then(() => api('setCrateOrder', { crate_id: crateId, ...change }))
+    .catch((e) => toast('Ordine non salvato: ' + e.message, true));
+}
 
 /**
- * Ordine a mano di una crate. Il lucchetto chiuso fissa l'ordine (niente BPM); ogni spostamento si salva subito.
- * Aprendo il lucchetto si torna ai BPM, ma l'ordine a mano resta salvato e torna richiudendolo.
+ * Ordinamento di una crate: BPM crescente o manuale (con le maniglie). Ogni spostamento si salva subito.
+ * Tornando ai BPM l'ultimo ordine a mano resta salvato, e si ritrova scegliendo di nuovo Manuale.
  */
 function handOrder(c, again) {
   const gsel = (state.genreSel || {})['crate:' + c.crate_id];
   return {
     on: byHand(c),
     filtered: () => !!(gsel && gsel.size),
-    toggle: () => safe(async () => {
-      if (byHand(c)) {
-        await write('setCrateOrder', { crate_id: c.crate_id, ordinamento: '' }, 'Torno ai BPM…');
-        toast('Ordine per BPM. L\'ordine a mano resta salvato');
-      } else {
-        // si parte dall'ordine a mano salvato, se c'è, altrimenti da quello che si vede adesso
-        const st = state.lists['crate:' + c.crate_id] || {};
-        const start = c.ordine ? crateOrdered({ ...c, ordinamento: 'mano' }) : filterSort(crateTunes(c), '', !!st.desc);
-        await write('setCrateOrder', { crate_id: c.crate_id, ordinamento: 'mano', ordine: start.map((t) => t.track_id) }, 'Blocco l\'ordine…');
-        toast('Ordine bloccato: trascina la maniglia a destra per spostare i pezzi');
+    set: (manual) => {
+      if (manual === byHand(c)) return;
+      if (!manual) saveOrder(c.crate_id, { ordinamento: '' });
+      else {
+        // l'ultimo ordine a mano, oppure la prima volta quello per BPM
+        saveOrder(c.crate_id, { ordinamento: 'mano', ordine: crateOrdered({ ...c, ordinamento: 'mano' }).map((t) => t.track_id) });
       }
       again();
-    }),
-    move: (ids) => {
-      const cur = state.data.crates.find((x) => x.crate_id === c.crate_id);
-      if (!cur) return;
-      cur.ordine = ids.join(',');
-      setData(state.data);
-      again();
-      const payload = { crate_id: c.crate_id, ordinamento: 'mano', ordine: ids };
-      orderSaving = orderSaving
-        .then(() => api('setCrateOrder', payload))
-        .catch((e) => toast('Ordine non salvato: ' + e.message, true));
     },
+    move: (ids) => { saveOrder(c.crate_id, { ordinamento: 'mano', ordine: ids }); again(); },
   };
+}
+
+/** Menu del bottone di ordinamento di una crate. */
+function sortMenu(hand) {
+  const opt = (id, icon, label, on) => `<button class="menu-b" data-m="${id}" aria-current="${on}">${ic(icon)}<span class="grow">${label}</span>${on ? ic('check') : ''}</button>`;
+  const m = modal(`
+    <div class="menu-h"><b>Ordina la crate</b></div>
+    ${opt('bpm', 'up', 'BPM crescente', !hand.on)}
+    ${opt('mano', 'grip', 'Manuale', hand.on)}
+    <button class="menu-b cancel" data-m="cancel">Annulla</button>`, 'menu');
+  m.el.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-m]');
+    if (!b) return;
+    m.close();
+    if (b.dataset.m !== 'cancel') hand.set(b.dataset.m === 'mano');
+  });
 }
 
 /** Scelta manuale dei pezzi da aggiungere a una crate. */
@@ -2373,7 +2388,10 @@ route();
 
 // aggiorna i dati in background all'avvio (le viste mostrano subito la copia locale)
 if (state.cfg.url && navigator.onLine) {
-  api('all').then((d) => {
+  const rev = orderRev;
+  api('all').then(async (d) => {
+    // ordine cambiato mentre arrivavano i dati: si rileggono dopo averlo salvato, vince l'ultimo
+    for (let r = rev; r !== orderRev;) { r = orderRev; await orderSaving; d = await api('all'); }
     setData(d);
     const v = location.hash.slice(1).split('/')[0];
     if (['tunes', 'crates', 'crate'].includes(v) && !document.querySelector('.modal')) route();
