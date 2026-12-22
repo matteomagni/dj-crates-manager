@@ -453,7 +453,7 @@ function openLyrics(t, r, actions = []) {
     ? `<b>Claude:</b> ${(r.avvisi || []).length ? ic('warn') + esc(r.avvisi.join(', ')) : 'nessun avviso'}${r.conscious ? ' · conscious' : ''}${r.motivo ? `<br>${esc(r.motivo)}` : ''}`
     : j.avvisi.length
       ? `<b>${ic('warn')}Possibile: ${esc(j.avvisi.join(', '))}</b><br>È un suggerimento dell'elenco di parole: leggi il testo e decidi tu.`
-      : `Nessun avviso dall'elenco di parole${j.conscious ? ' · <b class="ok">conscious</b>' : ''}.`;
+      : `Nessun avviso dall'elenco di parole${j.conscious ? ' · <b class="m-conscious" style="color: var(--m)">conscious</b>' : ''}.`;
   const m = modal(`
     <h2>${esc(t.titolo)}</h2>
     <p class="hint">${esc(t.artista)}${r.fonte === 'incollato a mano' ? ' · testo incollato a mano' : r.fonte ? ' · testo da ' + esc(r.fonte) : ''}</p>
