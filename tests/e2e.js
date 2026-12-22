@@ -794,6 +794,53 @@ const server = http.createServer((req, res) => {
   await page.click('.modal [data-a=cancel]');
   await page.waitForSelector('#pl-st:not([hidden])');
   check((await page.textContent('#pl-st')).includes('✓ sincronizzata'), 'dopo l\'aggiornamento la crate è di nuovo sincronizzata');
+
+  console.log('Ordine a mano');
+  {
+    const titles = () => page.$$eval('#list .tune .title', (e) => e.map((x) => x.textContent));
+    const bpmOrder = await titles();
+    check(await page.locator('#list .grip').count() === 0 && (await page.textContent('#list .lock')).includes('A mano'), 'lucchetto aperto: ordine per BPM, niente maniglie');
+    await page.click('#list .lock');
+    await page.waitForSelector('#list .grip');
+    const crSh = () => { const d = SS.getSheetByName('Crates').data; const r = d.find((x) => x[1] === 'Sabato Disco'); return { mode: r[d[0].indexOf('ordinamento')], ord: r[d[0].indexOf('ordine')] }; };
+    check(crSh().mode === 'mano' && crSh().ord.split(',').length === 3, 'chiudendo il lucchetto l\'ordine di partenza (BPM) si salva nel foglio');
+    check(await page.isDisabled('#list .sort') && (await page.textContent('#list .lock')).includes('🔒'), 'con il lucchetto chiuso il BPM non si può scegliere');
+    // trascino l'ultimo pezzo in cima dalla maniglia
+    const from = await page.locator('#list .tune').nth(2).locator('.grip').boundingBox();
+    const top = await page.locator('#list .tune').nth(0).boundingBox();
+    await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(from.x + from.width / 2, top.y + 4, { steps: 15 });
+    await shot('30-trascina');
+    await page.mouse.up();
+    await page.waitForTimeout(500);
+    const moved = await titles();
+    check(JSON.stringify(moved) === JSON.stringify([bpmOrder[2], bpmOrder[0], bpmOrder[1]]), `trascinato in cima: ${moved.join(' | ')}`);
+    check(!(await page.isVisible('.modal')), 'trascinare non apre la scheda del pezzo');
+    await page.waitForFunction(() => true);
+    await new Promise((r) => setTimeout(r, 300));
+    const ids = await page.$$eval('#list .tune', (e) => e.map((x) => x.dataset.id));
+    check(crSh().ord === ids.join(','), 'nuovo ordine salvato subito nel foglio, senza bottone Salva');
+    check((await page.textContent('#pl-st')).includes('ordine cambiato'), 'la playlist segnala l\'ordine cambiato');
+    await shot('31-ordine-a-mano');
+    // la ricerca toglie le maniglie
+    await page.fill('#list input[type=search]', 'love');
+    check(await page.locator('#list .grip').count() === 0 && (await page.textContent('#list .count')).includes('togli ricerca'), 'con la ricerca attiva niente maniglie');
+    await page.fill('#list input[type=search]', '');
+    // ricaricando la pagina l'ordine resta
+    await page.reload();
+    await page.waitForSelector('#list .tune');
+    check(JSON.stringify(await titles()) === JSON.stringify(moved), 'l\'ordine a mano resta dopo aver riaperto l\'app');
+    // aprendo il lucchetto si torna ai BPM, richiudendolo torna l'ordine a mano
+    await page.click('#list .lock');
+    await page.waitForFunction(() => !document.querySelector('#list .grip') && !document.querySelector('#list .sort').disabled);
+    check(JSON.stringify(await titles()) === JSON.stringify(bpmOrder) && crSh().ord === ids.join(','), 'lucchetto aperto: di nuovo per BPM, l\'ordine a mano resta salvato');
+    await page.click('#list .lock');
+    await page.waitForSelector('#list .grip');
+    check(JSON.stringify(await titles()) === JSON.stringify(moved), 'richiudendo il lucchetto torna l\'ordine a mano');
+    await page.click('#list .lock');
+    await page.waitForFunction(() => !document.querySelector('#list .grip'));
+  }
   // un video che la ricerca non trova: si incolla il link
   await page.click('#pl');
   await page.waitForSelector('.modal .pl-rows');

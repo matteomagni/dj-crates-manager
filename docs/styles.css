@@ -280,3 +280,14 @@ textarea { width: 100%; background: var(--card); color: var(--text); border: 1px
 .chip.tp.on { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 600; }
 .chip.tp.on[data-tag="conscious"] { background: var(--ok); border-color: var(--ok); color: #06210f; }
 .tag-pick .tag-new { width: 96px; flex: none; padding: 6px 10px; font-size: 13px; border-radius: 99px; min-height: 0; }
+
+/* ordine a mano nelle crate: lucchetto nella barra, maniglie ⠿ sulle righe */
+.toolbar.with-hand { grid-template-columns: 1fr auto auto; }
+.toolbar .sort:disabled { opacity: .4; }
+.toolbar .lock { white-space: nowrap; padding: 0 12px; }
+.toolbar .lock.on { border-color: var(--accent); color: var(--accent); background: rgba(255, 140, 50, .1); font-weight: 600; }
+.tune .grip { flex: none; width: 36px; align-self: stretch; margin: -9px -2px -9px -4px; border: 0; background: none; color: var(--muted);
+  font-size: 22px; line-height: 1; cursor: grab; touch-action: none; padding: 0; }
+.tunes.sorting .tune { transition: transform .15s ease; }
+.tunes.sorting .tune.dragging { transition: none; z-index: 5; background: var(--card2); box-shadow: 0 6px 20px rgba(0, 0, 0, .5); border-radius: 8px; opacity: .97; }
+.tunes.sorting .tune.dragging .grip { color: var(--accent); cursor: grabbing; }

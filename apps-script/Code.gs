@@ -30,7 +30,9 @@ var SHEETS = {
   },
   crates: {
     name: 'Crates',
-    headers: ['crate_id', 'nome', 'tipo', 'regola', 'tab', 'youtube_playlist', 'youtube_videos'],
+    // ordinamento: 'mano' se i pezzi seguono l'ordine scelto a mano, vuoto = per BPM
+    // ordine: track_id separati da virgola, nell'ordine scelto a mano (resta salvato anche tornando ai BPM)
+    headers: ['crate_id', 'nome', 'tipo', 'regola', 'tab', 'youtube_playlist', 'youtube_videos', 'ordinamento', 'ordine'],
   },
   manual: {
     name: 'Crate manuali',
@@ -110,6 +112,7 @@ var ACTIONS = {
   deleteCrate: function (req) { return withLock_(function () { return deleteCrate_(req); }); },
   addToCrate: function (req) { return withLock_(function () { return addToCrate_(req); }); },
   removeFromCrate: function (req) { return withLock_(function () { return removeFromCrate_(req); }); },
+  setCrateOrder: function (req) { return withLock_(function () { return setCrateOrder_(req); }); },
   saveLinks: function (req) { return withLock_(function () { return saveLinks_(req); }); },
   ytSearch: ytSearch_,
   ytVideos: ytVideos_,
@@ -279,6 +282,15 @@ function removeFromCrate_(req) {
   deleteWhere_('manual', function (m) {
     return m.crate_id === req.crate_id && m.track_id === req.track_id;
   });
+  return all_();
+}
+
+/** Ordine a mano di una crate: ordinamento 'mano' o '' (BPM) e, se c'è, la sequenza dei pezzi. */
+function setCrateOrder_(req) {
+  if (!find_('crates', 'crate_id', req.crate_id)) throw new Error('Crate non trovata');
+  var obj = { ordinamento: req.ordinamento === 'mano' ? 'mano' : '' };
+  if (req.ordine) obj.ordine = (req.ordine || []).map(String).filter(String).join(',');
+  setCells_('crates', req.crate_id, obj);
   return all_();
 }
 

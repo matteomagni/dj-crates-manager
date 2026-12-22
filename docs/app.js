@@ -117,13 +117,30 @@ function crateTunes(c) {
   return tunes.filter((t) => ids.has(t.track_id));
 }
 
-function filterSort(list, q, desc) {
+/** La crate segue l'ordine scelto a mano (lucchetto chiuso) invece dei BPM. */
+const byHand = (c) => !!c && c.ordinamento === 'mano';
+
+/**
+ * Pezzi della crate nell'ordine in cui vanno mostrati: quello scelto a mano se il lucchetto è chiuso
+ * (i pezzi entrati dopo vanno in fondo, per BPM), altrimenti per BPM crescente.
+ */
+function crateOrdered(c) {
+  const bpm = filterSort(crateTunes(c), '', false);
+  if (!byHand(c)) return bpm;
+  const pos = new Map(String(c.ordine || '').split(',').filter(Boolean).map((id, i) => [id, i]));
+  const known = bpm.filter((t) => pos.has(t.track_id)).sort((a, b) => pos.get(a.track_id) - pos.get(b.track_id));
+  return [...known, ...bpm.filter((t) => !pos.has(t.track_id))];
+}
+
+/** Ricerca testuale e ordinamento per BPM. keep: lascia l'ordine della lista (ordine a mano). */
+function filterSort(list, q, desc, keep = false) {
   const words = String(q || '').toLowerCase().split(/\s+/).filter(Boolean);
   const out = list.filter((t) => {
     if (!words.length) return true;
     const hay = [t.titolo, t.artista, t.generi, t.disco, t.posizione, t.in, t.out, t.avvisi, t.tags].join(' ').toLowerCase();
     return words.every((w) => hay.includes(w));
   });
+  if (keep) return out;
   const val = (t) => (fmtBpm(t.bpm) === '' ? null : Number(t.bpm));
   out.sort((a, b) => {
     const x = val(a), y = val(b);
@@ -420,40 +437,122 @@ function tuneRow(t, extra = '') {
 /**
  * Lista di pezzi con ricerca testuale e ordinamento per BPM (crescente di default).
  * key: identifica la lista per ricordare ricerca e ordinamento.
+ * hand: ordine a mano (solo nelle crate) { on, filtered(), toggle(), move(ids) }. Con on la lista
+ *   resta nell'ordine di getList, il BPM non si può scegliere e le maniglie ⠿ spostano i pezzi;
+ *   move riceve i track_id nel nuovo ordine. filtered(): c'è un filtro per genere attivo.
  */
-function mountList(root, key, getList, { extra, onRow, onExtra, emptyMsg, hint } = {}) {
+function mountList(root, key, getList, { extra, onRow, onExtra, emptyMsg, hint, hand } = {}) {
   const st = state.lists[key] || (state.lists[key] = { q: '', desc: false });
+  const on = !!(hand && hand.on);
+  const fixed = !!(hand && hand.fixed); // durante la selezione: ordine a mano, ma niente maniglie né lucchetto
   root.innerHTML = `
-    <div class="toolbar">
+    <div class="toolbar ${hand && !fixed ? 'with-hand' : ''}">
       <input type="search" placeholder="Cerca titolo, artista, genere…" value="${esc(st.q)}" aria-label="Cerca">
-      <button class="btn sort" aria-label="Ordina per BPM">BPM ${st.desc ? '↓' : '↑'}</button>
+      <button class="btn sort" aria-label="Ordina per BPM" ${on ? 'disabled title="Ordine a mano: apri il lucchetto per ordinare per BPM"' : ''}>BPM ${on ? '' : st.desc ? '↓' : '↑'}</button>
+      ${hand && !fixed ? `<button class="btn lock ${on ? 'on' : ''}" aria-pressed="${on}" aria-label="${on ? 'Ordine a mano bloccato: tocca per tornare ai BPM' : 'Ordina a mano'}">${on ? '🔒 A mano' : '✋ A mano'}</button>` : ''}
     </div>
     <p class="count"></p>
-    <ul class="tunes"></ul>`;
+    <ul class="tunes ${on ? 'by-hand' : ''}"></ul>`;
   const ul = $('.tunes', root);
+  let canMove = false;
   const draw = () => {
     const all = getList();
-    const list = filterSort(all, st.q, st.desc);
-    $('.count', root).textContent = (st.q ? `${list.length} di ${all.length} pezzi` : `${all.length} pezzi`) + (hint && all.length ? ' · ' + hint : '');
+    const list = filterSort(all, st.q, st.desc, on);
+    canMove = on && !fixed && !st.q && !(hand.filtered && hand.filtered()) && list.length > 1;
+    const why = on && !fixed && list.length > 1 && !canMove ? 'togli ricerca e filtri per spostare i pezzi' : '';
+    const h = canMove ? 'trascina ⠿ per spostare' : why || hint;
+    $('.count', root).textContent = (st.q ? `${list.length} di ${all.length} pezzi` : `${all.length} pezzi`) + (h && all.length ? ' · ' + h : '');
+    const grip = canMove ? '<button class="grip" data-act="grip" aria-label="Sposta" tabindex="-1">⠿</button>' : '';
     ul.innerHTML = list.length
-      ? list.map((t) => tuneRow(t, extra ? extra(t) : '')).join('')
+      ? list.map((t) => tuneRow(t, (extra ? extra(t) : '') + grip)).join('')
       : `<li class="empty">${esc(st.q ? 'Nessun pezzo corrisponde alla ricerca' : (emptyMsg || 'Nessun pezzo'))}</li>`;
   };
   $('input', root).addEventListener('input', (e) => { st.q = e.target.value; draw(); });
   $('.sort', root).addEventListener('click', (e) => {
+    if (on) return;
     st.desc = !st.desc;
     e.currentTarget.textContent = 'BPM ' + (st.desc ? '↓' : '↑');
     draw();
   });
+  if (hand && !fixed) $('.lock', root).addEventListener('click', () => hand.toggle());
   ul.addEventListener('click', (e) => {
     const li = e.target.closest('.tune');
     if (!li) return;
     const btn = e.target.closest('[data-act]');
+    if (btn && btn.dataset.act === 'grip') return;
     if (btn && onExtra) onExtra(li.dataset.id, btn.dataset.act, btn);
     else if (onRow) onRow(li.dataset.id);
   });
+  if (on && !fixed) dragSort(ul, () => canMove, (ids) => hand.move(ids));
   draw();
   return draw;
+}
+
+/**
+ * Trascinamento delle righe dalla maniglia ⠿: la riga segue il dito, le altre si spostano per farle posto,
+ * vicino ai bordi dello schermo la pagina scorre. onDrop(ids) con i track_id nel nuovo ordine.
+ */
+function dragSort(ul, enabled, onDrop) {
+  let d = null;
+  const EDGE = 90;
+  const place = () => {
+    // spostamento della riga trascinata rispetto al suo posto, contando lo scorrimento della pagina
+    const dy = d.y - d.y0 + (window.scrollY - d.sy0);
+    d.li.style.transform = `translateY(${dy}px)`;
+    const mid = d.mids[d.from] + dy; // centri delle righe nella pagina, presi all'inizio
+    let to = d.from;
+    d.mids.forEach((m, i) => {
+      if (i < d.from && mid < m) to = Math.min(to, i);
+      if (i > d.from && mid > m) to = Math.max(to, i);
+    });
+    d.to = to;
+    d.rows.forEach((o, i) => {
+      if (o === d.li) return;
+      const shift = i >= to && i < d.from ? d.h : i <= to && i > d.from ? -d.h : 0;
+      o.style.transform = shift ? `translateY(${shift}px)` : '';
+    });
+  };
+  const scroll = () => {
+    if (!d) return;
+    const v = d.y < EDGE ? -Math.ceil((EDGE - d.y) / 6) : d.y > innerHeight - EDGE ? Math.ceil((d.y - innerHeight + EDGE) / 6) : 0;
+    if (v) { window.scrollBy(0, v); place(); }
+    d.raf = requestAnimationFrame(scroll);
+  };
+  ul.addEventListener('pointerdown', (e) => {
+    const g = e.target.closest('.grip');
+    if (!g || !enabled() || d) return;
+    e.preventDefault();
+    const li = g.closest('.tune');
+    const rows = $$('.tune', ul);
+    const mids = rows.map((o) => { const r = o.getBoundingClientRect(); return r.top + window.scrollY + r.height / 2; });
+    d = { li, rows, mids, from: rows.indexOf(li), to: rows.indexOf(li), y0: e.clientY, y: e.clientY, sy0: window.scrollY, h: li.getBoundingClientRect().height, pid: e.pointerId };
+    g.setPointerCapture(e.pointerId);
+    li.classList.add('dragging');
+    ul.classList.add('sorting');
+    if (navigator.vibrate) navigator.vibrate(15);
+    d.raf = requestAnimationFrame(scroll);
+  });
+  ul.addEventListener('pointermove', (e) => {
+    if (!d || e.pointerId !== d.pid) return;
+    d.y = e.clientY;
+    place();
+  });
+  const end = (e) => {
+    if (!d || e.pointerId !== d.pid) return;
+    cancelAnimationFrame(d.raf);
+    const { rows, from, to } = d;
+    rows.forEach((o) => { o.style.transform = ''; });
+    d.li.classList.remove('dragging');
+    ul.classList.remove('sorting');
+    d = null;
+    eatClickSoon();
+    if (e.type === 'pointercancel' || from === to) return;
+    const ids = rows.map((o) => o.dataset.id);
+    ids.splice(to, 0, ids.splice(from, 1)[0]);
+    onDrop(ids);
+  };
+  ul.addEventListener('pointerup', end);
+  ul.addEventListener('pointercancel', end);
 }
 
 /** Campi IN / OUT: come entra e come esce il pezzo (testo libero). */
@@ -1426,7 +1525,7 @@ async function writeEach(ids, action, payload, verb) {
  * swipe: { run(id) } azione dello swipe, già con conferma.
  * actions: azioni sui pezzi, nel menu della pressione lunga e sotto la lista durante la selezione: { id, label, cls, run(ids) }.
  */
-function pieceList(root, key, getList, { extra, onExtra, onRow, swipe, actions, emptyMsg, rerender }) {
+function pieceList(root, key, getList, { extra, onExtra, onRow, swipe, actions, emptyMsg, rerender, hand }) {
   const sel = selOf(key);
   root.innerHTML = `
     ${sel ? `<div class="row sel-head">
@@ -1438,7 +1537,7 @@ function pieceList(root, key, getList, { extra, onExtra, onRow, swipe, actions, 
   const listEl = $('.piece-list', root);
   if (!sel) {
     mountList(listEl, key, getList, {
-      extra, onExtra, onRow, emptyMsg, hint: 'tieni premuto per le azioni, scorri a sinistra per eliminare',
+      extra, onExtra, onRow, emptyMsg, hand, hint: 'tieni premuto per le azioni, scorri a sinistra per eliminare',
     });
     gestures($('.tunes', listEl), '.tune', {
       onSwipe: (id) => swipe.run(id),
@@ -1464,10 +1563,11 @@ function pieceList(root, key, getList, { extra, onExtra, onRow, swipe, actions, 
     },
     onExtra: (tid, act, cb) => toggle(tid, cb.checked),
     emptyMsg,
+    hand: hand && { on: hand.on, fixed: true },
   });
   $('#sel-all', root).addEventListener('click', () => {
     const st = state.lists[key];
-    const shown = filterSort(getList(), st.q, st.desc).map((t) => t.track_id);
+    const shown = filterSort(getList(), st.q, st.desc, !!(hand && hand.on)).map((t) => t.track_id);
     const allOn = shown.length && shown.every((id) => sel.has(id));
     shown.forEach((id) => (allOn ? sel.delete(id) : sel.add(id)));
     redraw(); upd();
@@ -1757,7 +1857,7 @@ function renderCrate(id) {
     location.hash = '#crates';
   }));
   if (manual) $('#add').addEventListener('click', () => openPicker(c));
-  const plList = () => filterSort(crateTunes(c), '', false); // la playlist va sempre in BPM crescente
+  const plList = () => crateOrdered(c); // la playlist segue l'ordine della crate (BPM crescente o a mano)
   const st = plStatus(c, plList());
   $('#pl').textContent = st ? '↻ Aggiorna playlist' : '♫ Crea playlist';
   $('#pl').classList.toggle('stale', !!st && !st.ok);
@@ -1770,7 +1870,7 @@ function renderCrate(id) {
   }
   $('#pl').addEventListener('click', () => openPlaylist(c, plList(), () => renderCrate(id)));
   const again = () => renderCrate(id);
-  const shown = genreFilter($('#gf'), 'crate:' + id, () => crateTunes(c), again);
+  const shown = genreFilter($('#gf'), 'crate:' + id, () => crateOrdered(c), again);
   pieceList($('#list'), 'crate:' + id, shown, {
     onRow: openTuneEditor,
     // in una crate manuale lo swipe toglie il pezzo dalla crate; in una dinamica (per genere) lo elimina da All Tunes
@@ -1784,7 +1884,47 @@ function renderCrate(id) {
     ],
     emptyMsg: manual ? 'Crate vuota: aggiungi un disco o scegli i pezzi da All Tunes' : 'Nessun pezzo con questi generi',
     rerender: again,
+    hand: handOrder(c, again),
   });
+}
+
+/** Salvataggi dell'ordine a mano, uno dopo l'altro (si può trascinare di nuovo prima che il server risponda). */
+let orderSaving = Promise.resolve();
+
+/**
+ * Ordine a mano di una crate. Il lucchetto chiuso fissa l'ordine (niente BPM); ogni spostamento si salva subito.
+ * Aprendo il lucchetto si torna ai BPM, ma l'ordine a mano resta salvato e torna richiudendolo.
+ */
+function handOrder(c, again) {
+  const gsel = (state.genreSel || {})['crate:' + c.crate_id];
+  return {
+    on: byHand(c),
+    filtered: () => !!(gsel && gsel.size),
+    toggle: () => safe(async () => {
+      if (byHand(c)) {
+        await write('setCrateOrder', { crate_id: c.crate_id, ordinamento: '' }, 'Torno ai BPM…');
+        toast('Ordine per BPM. L\'ordine a mano resta salvato');
+      } else {
+        // si parte dall'ordine a mano salvato, se c'è, altrimenti da quello che si vede adesso
+        const st = state.lists['crate:' + c.crate_id] || {};
+        const start = c.ordine ? crateOrdered({ ...c, ordinamento: 'mano' }) : filterSort(crateTunes(c), '', !!st.desc);
+        await write('setCrateOrder', { crate_id: c.crate_id, ordinamento: 'mano', ordine: start.map((t) => t.track_id) }, 'Blocco l\'ordine…');
+        toast('Ordine bloccato: trascina ⠿ per spostare i pezzi');
+      }
+      again();
+    }),
+    move: (ids) => {
+      const cur = state.data.crates.find((x) => x.crate_id === c.crate_id);
+      if (!cur) return;
+      cur.ordine = ids.join(',');
+      setData(state.data);
+      again();
+      const payload = { crate_id: c.crate_id, ordinamento: 'mano', ordine: ids };
+      orderSaving = orderSaving
+        .then(() => api('setCrateOrder', payload))
+        .catch((e) => toast('Ordine non salvato: ' + e.message, true));
+    },
+  };
 }
 
 /** Scelta manuale dei pezzi da aggiungere a una crate. */

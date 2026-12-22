@@ -65,6 +65,12 @@ Ogni modifica pubblicata in `docs/` sul branch master aggiorna l'app.
 - **Crates**:
   - *dinamica*: tutti i pezzi con almeno uno dei generi indicati, anche quelli aggiunti in futuro;
   - *manuale*: oltre al + flottante, puoi scegliere pezzi già in collezione con "+ Scegli pezzi da All Tunes".
+  - **Ordine a mano** (crate manuali e dinamiche): tocca **✋ A mano** accanto a BPM. Il lucchetto si chiude (**🔒 A mano**),
+    il BPM non si può più scegliere e su ogni pezzo compare la maniglia **⠿**: trascinala per spostare il pezzo.
+    Ogni spostamento si salva subito, senza bottone Salva. Si parte dall'ordine che vedevi (BPM crescente o decrescente);
+    i pezzi che entrano dopo vanno in fondo. Con una ricerca o un filtro per genere attivi le maniglie spariscono.
+    Toccando di nuovo il lucchetto si torna ai BPM, ma l'ordine a mano resta salvato e torna richiudendolo.
+    La playlist YouTube segue l'ordine della crate (a mano, se il lucchetto è chiuso).
 - **+ flottante** (in basso a destra in All Tunes, Crates e nella pagina di ogni crate): apre l'aggiunta di un disco.
   Da All Tunes o dall'elenco delle crate i pezzi vanno solo in All Tunes; dalla pagina di una crate vanno
   in All Tunes **e in quella crate**, e alla fine si torna alla crate.
@@ -82,7 +88,8 @@ Ogni modifica pubblicata in `docs/` sul branch master aggiorna l'app.
   - nell'elenco Crates elimina la crate (i pezzi restano in All Tunes).
 - **Tieni premuto** una riga per iniziare la selezione multipla, poi tocca le altre (o "Tutti", che segue la ricerca).
   In fondo compaiono **Aggiungi a crate** ed **Elimina** (in una crate manuale: **Togli dalla crate**). "Fine" chiude la selezione.
-- Nel foglio ogni crate ha il suo tab, che si aggiorna da solo (è una formula: non scriverci dentro).
+- Nel foglio ogni crate ha il suo tab, che si aggiorna da solo (è una formula: non scriverci dentro). Il tab resta
+  sempre in ordine di BPM; l'ordine a mano è nelle colonne `ordinamento` e `ordine` del tab Crates.
 
 ### IN e OUT
 Due note libere accanto al BPM: come entra il pezzo (IN, es. "16 battute di cassa") e come esce
