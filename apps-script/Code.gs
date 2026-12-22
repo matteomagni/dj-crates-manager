@@ -112,6 +112,7 @@ var ACTIONS = {
   deleteCrate: function (req) { return withLock_(function () { return deleteCrate_(req); }); },
   addToCrate: function (req) { return withLock_(function () { return addToCrate_(req); }); },
   removeFromCrate: function (req) { return withLock_(function () { return removeFromCrate_(req); }); },
+  updateCrate: function (req) { return withLock_(function () { return updateCrate_(req); }); },
   setCrateOrder: function (req) { return withLock_(function () { return setCrateOrder_(req); }); },
   saveLinks: function (req) { return withLock_(function () { return saveLinks_(req); }); },
   ytSearch: ytSearch_,
@@ -282,6 +283,26 @@ function removeFromCrate_(req) {
   deleteWhere_('manual', function (m) {
     return m.crate_id === req.crate_id && m.track_id === req.track_id;
   });
+  return all_();
+}
+
+/** Cambia nome e (crate dinamica) generi di una crate; il suo tab si rinomina e la formula si rifà. */
+function updateCrate_(req) {
+  var c = find_('crates', 'crate_id', req.crate_id);
+  if (!c) throw new Error('Crate non trovata');
+  var name = String(req.nome || '').trim();
+  if (!name) throw new Error('Dai un nome alla crate');
+  var regola = c.tipo === 'dinamica' ? cleanGenres_(req.regola) : '';
+  if (c.tipo === 'dinamica' && !regola) throw new Error('Indica almeno un genere');
+  var obj = { nome: name, regola: regola };
+  var sh = ss_().getSheetByName(c.tab);
+  if (name !== String(c.nome)) {
+    var tab = uniqueTab_('Crate · ' + name);
+    if (sh) sh.setName(tab);
+    obj.tab = tab;
+  }
+  setCells_('crates', req.crate_id, obj);
+  buildCrateTab_(find_('crates', 'crate_id', req.crate_id));
   return all_();
 }
 

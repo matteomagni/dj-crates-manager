@@ -36,6 +36,7 @@ class Sheet {
   deleteRow(n) { this.data.splice(n - 1, 1); }
   clear() { this.data = []; }
   setFrozenRows() {}
+  setName(n) { this.name = n; return this; }
   getLastRow() { return this.data.length; }
   getLastColumn() { return Math.max(...this.data.map((x) => x.length), 0); }
 }
@@ -506,7 +507,7 @@ const server = http.createServer((req, res) => {
   const chips = await page.$$eval('#gf .gf', (e) => e.map((x) => x.textContent));
   check(JSON.stringify(chips) === '["dub","funk","italo disco","soul"]' || chips.includes('funk'), `chips dei generi sopra la lista: ${chips}`);
   await page.click('#gf [data-g="funk"]');
-  check(await page.locator('#list .tune').count() === 2 && (await page.textContent('#list .count')).startsWith('2 pezzi'), 'tocco "funk": restano i 2 pezzi funk');
+  check(await page.locator('#list .tune').count() === 2 && (await page.textContent('#sub')) === '2 di 4 pezzi', 'tocco "funk": restano i 2 pezzi funk');
   await page.click('#gf [data-g="dub"]');
   check(await page.locator('#list .tune').count() === 3, 'tocco anche "dub": pezzi con almeno uno dei due generi (3)');
   await page.fill('.toolbar input', 'battute');
@@ -560,7 +561,10 @@ const server = http.createServer((req, res) => {
   await page.fill('#cn', 'Warm up');
   await page.click('[data-t=manuale]');
   await page.click('[data-a=ok]');
-  await page.waitForSelector('#add');
+  await page.waitForSelector('#fab:not([hidden])');
+  await page.click('#fab');
+  await page.waitForSelector('.modal.menu #add');
+  await shot('34-menu-piu');
   await page.click('#add');
   await page.waitForSelector('.modal .tune');
   await page.locator('.modal .tune', { hasText: 'Slow Jam' }).click();
@@ -670,7 +674,6 @@ const server = http.createServer((req, res) => {
   check(JSON.stringify(crateOf('Peak time')) === '["Slow Jam"]', 'togliendo la spunta il pezzo esce dalla crate');
 
   console.log('Selezione multipla (pressione lunga)');
-  check((await page.textContent('#list .count')).includes('tieni premuto'), 'la lista spiega i gesti');
   await longPress(rowOf('Slow Jam'));
   await page.waitForSelector('.modal.menu');
   await shot('19-menu-pezzo');
@@ -753,8 +756,8 @@ const server = http.createServer((req, res) => {
   check((await page.getAttribute('#pl-open', 'href')) === 'https://www.youtube.com/playlist?list=PLtest1', 'link alla playlist YouTube');
   check(JSON.parse(await page.evaluate(() => localStorage.getItem('cd.data'))).tunes.filter((t) => t.youtube).length === 3, 'video scelti salvati nel foglio');
   await page.click('.modal [data-a=cancel]');
-  await page.waitForSelector('#pl-st:not([hidden])');
-  check((await page.textContent('#pl')).includes('Aggiorna playlist') && (await page.textContent('#pl-st')).includes('✓ sincronizzata'), 'la crate ora è collegata alla playlist: bottone "Aggiorna" e stato sincronizzato');
+  await page.waitForSelector('#pl-yt:not([hidden])');
+  check((await page.textContent('#pl')).includes('Aggiorna playlist') && (await page.textContent('#pl-yt')).includes('Apri playlist') && await page.isHidden('#pl-st'), 'la crate ora è collegata alla playlist: bottoni "Aggiorna" e "Apri", nessun avviso (sincronizzata)');
   const crRow = SS.getSheetByName('Crates').data.find((r) => r[1] === 'Sabato Disco');
   check(crRow[5] === 'https://www.youtube.com/playlist?list=PLtest1' && crRow[6] === 'v8slowjamxx,v4nightfeve,v2lovetrain', 'playlist e video collegati alla crate nel foglio');
   await page.click('#pl');
@@ -792,19 +795,19 @@ const server = http.createServer((req, res) => {
   check(ytNow() === 'v7slowjamxx,v4nightfeve,v2lovetrain', `playlist su YouTube = crate, in ordine di BPM (tolti la live e il video aggiunto a mano): ${ytNow()}`);
   check(res.includes('1 aggiunti') && res.includes('2 tolti'), `riepilogo: ${res.replace(/\s+/g, ' ').trim()}`);
   await page.click('.modal [data-a=cancel]');
-  await page.waitForSelector('#pl-st:not([hidden])');
-  check((await page.textContent('#pl-st')).includes('✓ sincronizzata'), 'dopo l\'aggiornamento la crate è di nuovo sincronizzata');
+  await page.waitForSelector('#pl-yt:not([hidden])');
+  check(await page.isHidden('#pl-st') && await page.locator('#pl.stale').count() === 0, 'dopo l\'aggiornamento la crate è di nuovo sincronizzata');
 
   console.log('Ordine a mano');
   {
     const titles = () => page.$$eval('#list .tune .title', (e) => e.map((x) => x.textContent));
     const bpmOrder = await titles();
-    check(await page.locator('#list .grip').count() === 0 && (await page.textContent('#list .lock')).includes('A mano'), 'lucchetto aperto: ordine per BPM, niente maniglie');
+    check(await page.locator('#list .grip').count() === 0 && (await page.textContent('#list .lock')) === '🔓', 'lucchetto aperto: ordine per BPM, niente maniglie');
     await page.click('#list .lock');
     await page.waitForSelector('#list .grip');
     const crSh = () => { const d = SS.getSheetByName('Crates').data; const r = d.find((x) => x[1] === 'Sabato Disco'); return { mode: r[d[0].indexOf('ordinamento')], ord: r[d[0].indexOf('ordine')] }; };
     check(crSh().mode === 'mano' && crSh().ord.split(',').length === 3, 'chiudendo il lucchetto l\'ordine di partenza (BPM) si salva nel foglio');
-    check(await page.isDisabled('#list .sort') && (await page.textContent('#list .lock')).includes('🔒'), 'con il lucchetto chiuso il BPM non si può scegliere');
+    check(await page.isDisabled('#list .sort') && (await page.textContent('#list .lock')) === '🔒', 'con il lucchetto chiuso il BPM non si può scegliere');
     // trascino l'ultimo pezzo in cima dalla maniglia
     const from = await page.locator('#list .tune').nth(2).locator('.grip').boundingBox();
     const top = await page.locator('#list .tune').nth(0).boundingBox();
@@ -840,6 +843,27 @@ const server = http.createServer((req, res) => {
     check(JSON.stringify(await titles()) === JSON.stringify(moved), 'richiudendo il lucchetto torna l\'ordine a mano');
     await page.click('#list .lock');
     await page.waitForFunction(() => !document.querySelector('#list .grip'));
+  }
+
+  console.log('Modifica della crate dinamica dalla testata');
+  {
+    const n0 = await page.locator('#list .tune').count();
+    check((await page.textContent('#sub')).startsWith('Dinamica: disco ✎ · ' + n0), `sotto il titolo tipo, regola e pezzi: ${await page.textContent('#sub')}`);
+    await page.click('#sub');
+    await page.waitForSelector('.modal #cgc');
+    await page.click('.modal #cgc [data-g=funk]');
+    check(await page.inputValue('.modal #cg') === 'disco, funk', 'tocco un genere: si aggiunge alla regola');
+    await shot('33-modifica-crate');
+    await page.click('.modal [data-a=ok]');
+    await page.waitForFunction(() => !document.querySelector('.modal'));
+    const tab = SS.getSheetByName('Crate · Sabato Disco');
+    check((await page.textContent('#sub')).startsWith('Dinamica: disco, funk') && tab.formulas.slice(-1)[0].includes('disco|funk'), 'regola salvata: la testata la mostra e la formula del tab si aggiorna');
+    await page.click('#sub');
+    await page.waitForSelector('.modal #cgc');
+    await page.click('.modal #cgc [data-g=funk]');
+    await page.click('.modal [data-a=ok]');
+    await page.waitForFunction(() => !document.querySelector('.modal'));
+    check(await page.locator('#list .tune').count() === n0 && (await page.textContent('#sub')).startsWith('Dinamica: disco ✎'), 'tolto il genere: la crate torna com\'era');
   }
   // un video che la ricerca non trova: si incolla il link
   await page.click('#pl');
@@ -926,6 +950,9 @@ const server = http.createServer((req, res) => {
     const tunesN = () => SS.getSheetByName('All Tunes').data.length - 1;
     const scanFrom = async () => {
       await page.click('#fab');
+      // in una crate manuale il + chiede se aggiungere un disco o scegliere pezzi già in collezione
+      await page.waitForFunction(() => location.hash === '#scan' || document.querySelector('.modal.menu'));
+      if (await page.isVisible('.modal.menu')) await page.click('.modal.menu [data-m=disc]');
       await page.waitForFunction(() => location.hash === '#scan');
       await page.waitForSelector('.crate-ctx');
       await page.click('[data-m=barcode]');

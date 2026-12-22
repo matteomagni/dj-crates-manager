@@ -65,7 +65,11 @@ Ogni modifica pubblicata in `docs/` sul branch master aggiorna l'app.
 - **Crates**:
   - *dinamica*: tutti i pezzi con almeno uno dei generi indicati, anche quelli aggiunti in futuro;
   - *manuale*: oltre al + flottante, puoi scegliere pezzi già in collezione con "+ Scegli pezzi da All Tunes".
-  - **Ordine a mano** (crate manuali e dinamiche): tocca **✋ A mano** accanto a BPM. Il lucchetto si chiude (**🔒 A mano**),
+  - In alto nella crate: **‹** torna all'elenco, sotto il nome tipo e numero di pezzi; toccandoli (**✎**) cambi nome e,
+    nelle dinamiche, i generi/tag della regola (il tab del foglio si aggiorna). **🗑** elimina la crate.
+    Il **+** flottante in una crate manuale chiede se aggiungere un disco o scegliere pezzi da All Tunes.
+    Con la playlist collegata ci sono **Aggiorna playlist** e **Apri playlist**; sotto, in giallo, cosa è cambiato.
+  - **Ordine a mano** (crate manuali e dinamiche): tocca il lucchetto **🔓** accanto a BPM. Il lucchetto si chiude (**🔒**),
     il BPM non si può più scegliere e su ogni pezzo compare la maniglia **⠿**: trascinala per spostare il pezzo.
     Ogni spostamento si salva subito, senza bottone Salva. Si parte dall'ordine che vedevi (BPM crescente o decrescente);
     i pezzi che entrano dopo vanno in fondo. Con una ricerca o un filtro per genere attivi le maniglie spariscono.
