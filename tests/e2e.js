@@ -848,8 +848,8 @@ const server = http.createServer((req, res) => {
   console.log('Modifica della crate dinamica dalla testata');
   {
     const n0 = await page.locator('#list .tune').count();
-    check((await page.textContent('#sub')).startsWith('Dinamica: disco ✎ · ' + n0), `sotto il titolo tipo, regola e pezzi: ${await page.textContent('#sub')}`);
-    await page.click('#sub');
+    check((await page.textContent('#sub')).startsWith('Dinamica: disco · ' + n0), `sotto il titolo tipo, regola e pezzi: ${await page.textContent('#sub')}`);
+    await page.click('#edit');
     await page.waitForSelector('.modal #cgc');
     await page.click('.modal #cgc [data-g=funk]');
     check(await page.inputValue('.modal #cg') === 'disco, funk', 'tocco un genere: si aggiunge alla regola');
@@ -858,12 +858,12 @@ const server = http.createServer((req, res) => {
     await page.waitForFunction(() => !document.querySelector('.modal'));
     const tab = SS.getSheetByName('Crate · Sabato Disco');
     check((await page.textContent('#sub')).startsWith('Dinamica: disco, funk') && tab.formulas.slice(-1)[0].includes('disco|funk'), 'regola salvata: la testata la mostra e la formula del tab si aggiorna');
-    await page.click('#sub');
+    await page.click('#edit');
     await page.waitForSelector('.modal #cgc');
     await page.click('.modal #cgc [data-g=funk]');
     await page.click('.modal [data-a=ok]');
     await page.waitForFunction(() => !document.querySelector('.modal'));
-    check(await page.locator('#list .tune').count() === n0 && (await page.textContent('#sub')).startsWith('Dinamica: disco ✎'), 'tolto il genere: la crate torna com\'era');
+    check(await page.locator('#list .tune').count() === n0 && (await page.textContent('#sub')).startsWith('Dinamica: disco'), 'tolto il genere: la crate torna com\'era');
   }
   // un video che la ricerca non trova: si incolla il link
   await page.click('#pl');

@@ -65,7 +65,7 @@ Ogni modifica pubblicata in `docs/` sul branch master aggiorna l'app.
 - **Crates**:
   - *dinamica*: tutti i pezzi con almeno uno dei generi indicati, anche quelli aggiunti in futuro;
   - *manuale*: oltre al + flottante, puoi scegliere pezzi già in collezione con "+ Scegli pezzi da All Tunes".
-  - In alto nella crate: **‹** torna all'elenco, sotto il nome tipo e numero di pezzi; toccandoli (**✎**) cambi nome e,
+  - In alto nella crate: **‹** torna all'elenco, sotto il nome tipo e numero di pezzi. Con **✎** cambi nome e,
     nelle dinamiche, i generi/tag della regola (il tab del foglio si aggiorna). **🗑** elimina la crate.
     Il **+** flottante in una crate manuale chiede se aggiungere un disco o scegliere pezzi da All Tunes.
     Con la playlist collegata ci sono **Aggiorna playlist** e **Apri playlist**; sotto, in giallo, cosa è cambiato.

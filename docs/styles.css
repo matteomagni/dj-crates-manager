@@ -303,9 +303,10 @@ textarea { width: 100%; background: var(--card); color: var(--text); border: 1px
 .tunes.sorting .tune.dragging { transition: none; z-index: 5; background: var(--card2); box-shadow: 0 6px 20px rgba(0, 0, 0, .5); border-radius: 8px; opacity: .97; }
 .tunes.sorting .tune.dragging .grip { color: var(--accent); cursor: grabbing; }
 
-/* sottotitolo toccabile nella testata (modifica della crate) e chips della regola */
-.top .sub.link { cursor: pointer; color: var(--text); }
-.top .sub.link:active { color: var(--accent); }
+/* bottoni a destra nella testata (modifica ed elimina crate) e chips della regola */
+.hacts { flex: none; display: flex; gap: 8px; }
+.hbtn.box { width: 44px; height: 40px; border: 1px solid var(--line); background: var(--card2); }
+.hbtn.box:active { border-color: var(--accent); }
 #cgc .chip.on { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 600; }
 .pl-open { color: var(--text); }
 .hbtn[hidden] { display: none; }

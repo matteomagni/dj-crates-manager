@@ -90,13 +90,10 @@ function modal(html, cls = '') {
  * Testata: titolo, sottotitolo (es. "Manuale · 12 pezzi"), freccia indietro (back: hash) e bottoni a destra (acts: html).
  * Ogni vista la richiama, così quello che non passa sparisce.
  */
-function setTitle(t, { sub = '', back = '', acts = '', onSub = null } = {}) {
+function setTitle(t, { sub = '', back = '', acts = '' } = {}) {
   $('#title').textContent = t;
   $('#sub').textContent = sub;
   $('#sub').hidden = !sub;
-  // sottotitolo toccabile (es. regole della crate dinamica)
-  $('#sub').onclick = onSub;
-  $('#sub').classList.toggle('link', !!onSub);
   $('#hback').hidden = !back;
   $('#hback').setAttribute('href', back || '#');
   $('#hacts').innerHTML = acts;
@@ -1912,11 +1909,12 @@ function renderCrate(id) {
   const c = state.data.crates.find((x) => x.crate_id === id);
   if (!c) { location.hash = '#crates'; return; }
   const manual = c.tipo === 'manuale';
-  const kind = (manual ? 'Manuale' : 'Dinamica: ' + c.regola) + ' ✎';
+  const kind = manual ? 'Manuale' : 'Dinamica: ' + c.regola;
   const total = crateTunes(c).length;
   setTitle(c.nome, {
-    sub: `${kind} · ${nPezzi(total)}`, back: '#crates', onSub: () => openEditCrate(c),
-    acts: '<button class="hbtn danger" id="del" aria-label="Elimina crate" title="Elimina crate">🗑</button>',
+    sub: `${kind} · ${nPezzi(total)}`, back: '#crates',
+    acts: `<button class="hbtn box" id="edit" aria-label="Modifica crate" title="Modifica crate">✎</button>
+      <button class="hbtn box danger" id="del" aria-label="Elimina crate" title="Elimina crate">🗑</button>`,
   });
   const v = $('#view');
   v.innerHTML = `
@@ -1927,6 +1925,7 @@ function renderCrate(id) {
     <p class="pl-st" id="pl-st" hidden></p>
     <div class="g-filter" id="gf"></div>
     <div id="list"></div>`;
+  $('#edit').addEventListener('click', () => openEditCrate(c));
   $('#del').addEventListener('click', () => safe(async () => {
     if (!confirm(`Eliminare la crate “${c.nome}”? I pezzi restano in All Tunes.`)) return;
     await write('deleteCrate', { crate_id: id }, 'Elimino…');
