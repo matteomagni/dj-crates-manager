@@ -63,8 +63,22 @@ Ogni modifica pubblicata in `docs/` sul branch master aggiorna l'app.
     (si combina con la ricerca e con "Tutti" della selezione); **✕ tutti** toglie il filtro.
     Ci sono anche nella pagina di ogni crate, con i soli generi dei suoi pezzi.
 - **Crates**:
-  - *dinamica*: tutti i pezzi con almeno uno dei generi indicati, anche quelli aggiunti in futuro;
+  - *dinamica*: tutti i pezzi che rispettano la regola, anche quelli aggiunti in futuro. La regola è fatta di generi e tag:
+    **OR** (ne basta uno) o **AND** (servono tutti); toccando di nuovo un genere lo escludi (**NOT**). Gli esclusi restano
+    fuori sempre, anche con OR: `(soul OR disco) AND NOT funk`. Sotto vedi la regola scritta e quanti pezzi trova.
+    Nel tab Crates del foglio: `regola` = `soul, !funk`, `operatore` = `and` oppure vuoto (OR);
   - *manuale*: oltre al + flottante, puoi scegliere pezzi già in collezione con "+ Scegli pezzi da All Tunes".
+  - In alto nella crate: **‹** torna all'elenco, sotto il nome tipo e numero di pezzi. Con **✎** cambi nome e,
+    nelle dinamiche, i generi/tag della regola (il tab del foglio si aggiorna). **🗑** elimina la crate.
+    Il **+** flottante in una crate manuale chiede se aggiungere un disco o scegliere pezzi da All Tunes.
+    La riga con il logo YouTube dice se la playlist è sincronizzata o cosa è cambiato (`+2 −1` = 2 pezzi da aggiungere,
+    1 da togliere), con **Aggiorna** e **Apri**; se non c'è ancora, **Crea**.
+  - **Ordine a mano** (crate manuali e dinamiche): tocca il lucchetto **🔓** accanto a BPM. Il lucchetto si chiude (**🔒**),
+    il BPM non si può più scegliere e su ogni pezzo compare la maniglia **⠿**: trascinala per spostare il pezzo.
+    Ogni spostamento si salva subito, senza bottone Salva. Si parte dall'ordine che vedevi (BPM crescente o decrescente);
+    i pezzi che entrano dopo vanno in fondo. Con una ricerca o un filtro per genere attivi le maniglie spariscono.
+    Toccando di nuovo il lucchetto si torna ai BPM, ma l'ordine a mano resta salvato e torna richiudendolo.
+    La playlist YouTube segue l'ordine della crate (a mano, se il lucchetto è chiuso).
 - **+ flottante** (in basso a destra in All Tunes, Crates e nella pagina di ogni crate): apre l'aggiunta di un disco.
   Da All Tunes o dall'elenco delle crate i pezzi vanno solo in All Tunes; dalla pagina di una crate vanno
   in All Tunes **e in quella crate**, e alla fine si torna alla crate.
@@ -82,7 +96,8 @@ Ogni modifica pubblicata in `docs/` sul branch master aggiorna l'app.
   - nell'elenco Crates elimina la crate (i pezzi restano in All Tunes).
 - **Tieni premuto** una riga per iniziare la selezione multipla, poi tocca le altre (o "Tutti", che segue la ricerca).
   In fondo compaiono **Aggiungi a crate** ed **Elimina** (in una crate manuale: **Togli dalla crate**). "Fine" chiude la selezione.
-- Nel foglio ogni crate ha il suo tab, che si aggiorna da solo (è una formula: non scriverci dentro).
+- Nel foglio ogni crate ha il suo tab, che si aggiorna da solo (è una formula: non scriverci dentro). Il tab resta
+  sempre in ordine di BPM; l'ordine a mano è nelle colonne `ordinamento` e `ordine` del tab Crates.
 
 ### IN e OUT
 Due note libere accanto al BPM: come entra il pezzo (IN, es. "16 battute di cassa") e come esce
@@ -109,7 +124,7 @@ Aggiornando lo script, i pezzi che avevano "conscious" tra i generi lo ritrovano
 Più generi per pezzo, separati da virgola: `disco, funk`. I generi sono **sempre in minuscolo**:
 se scrivi `Disco` diventa `disco`, e lo script converte anche quelli già presenti nel foglio.
 Il confronto ignora gli spazi (`italo disco` = `italodisco`), ma è esatto: una crate "disco" **non** include "italo-disco".
-Per includerli entrambi, crea la crate con `disco, italo-disco`.
+Per includerli entrambi, crea la crate con `disco` e `italo-disco` in OR.
 
 ### BPM
 L'app prova a prenderli da Deezer (prima per codice a barre, poi per artista + titolo, accettando solo
@@ -154,7 +169,7 @@ che per questo modello li conserva fino a 30 giorni.
 Dopo l'aggiornamento di `Code.gs` la colonna `avvisi` e il tab `Parole` (con l'elenco di base) vengono creati da soli.
 
 ### Playlist su YouTube
-In ogni crate, **♫ Crea playlist YouTube**: per ogni pezzo l'app cerca la versione del tuo disco
+In ogni crate, **Crea** accanto al logo YouTube: per ogni pezzo l'app cerca la versione del tuo disco
 e ti mostra cosa ha trovato prima di creare la playlist (privata, nell'ordine della crate, sul tuo account YouTube).
 
 Come sceglie la versione:
@@ -177,9 +192,9 @@ Accanto a ogni pezzo puoi cambiare video dal menu (★ = molto probabile, righe 
 la volta dopo; se cambi titolo o artista del pezzo il link si cancella.
 
 **La playlist resta collegata alla crate.** Dopo la prima volta il bottone diventa
-**↻ Aggiorna playlist YouTube** e sotto c'è lo stato (es. "2 da aggiungere · 1 da togliere"; il bordo giallo vuol dire
+**Aggiorna** e accanto al logo c'è lo stato (es. "+2 · −1" = 2 da aggiungere, 1 da togliere; il bordo giallo vuol dire
 che la playlist è indietro). Aggiornando, la stessa playlist viene messa uguale alla crate: aggiunge i pezzi nuovi,
-toglie quelli usciti (anche i video aggiunti a mano su YouTube) e rimette l'ordine per BPM crescente.
+toglie quelli usciti (anche i video aggiunti a mano su YouTube) e rimette l'ordine della crate.
 Se la cancelli da YouTube, al prossimo aggiornamento ne crea una nuova. Il collegamento è nel tab Crates
 (colonne `youtube_playlist` e `youtube_videos`). Ogni video aggiunto, tolto o spostato costa 50 unità di quota.
 

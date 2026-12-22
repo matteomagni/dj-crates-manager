@@ -22,14 +22,21 @@ button, input, select { font: inherit; color: inherit; }
 
 .top {
   position: sticky; top: 0; z-index: 5;
-  display: flex; align-items: center; gap: 10px;
-  padding: 12px 16px; background: rgba(17,18,20,.95);
+  display: flex; align-items: center; gap: 6px;
+  height: 54px; padding: 0 10px 0 16px; background: rgba(17,18,20,.95);
   border-bottom: 1px solid var(--line);
 }
-.top h1 { font-size: 18px; margin: 0; flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.top .ht { flex: 1; min-width: 0; }
+.top h1 { font-size: 18px; margin: 0; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.top .sub { font-size: 12.5px; color: var(--muted); line-height: 1.3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hbtn { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 40px; height: 40px;
+  border: 0; border-radius: 10px; background: none; color: var(--text); font-size: 20px; text-decoration: none; cursor: pointer; }
+.hbtn:active { background: var(--card2); }
+#hback { font-size: 34px; line-height: 1; margin-left: -10px; padding-bottom: 4px; width: 32px; }
+.hbtn.danger { font-size: 18px; filter: grayscale(.2); }
 .net { font-size: 12px; padding: 2px 8px; border-radius: 99px; background: var(--card2); color: var(--muted); }
 
-main { padding: 16px; max-width: 720px; margin: 0 auto; }
+main { padding: 10px 16px 16px; max-width: 720px; margin: 0 auto; }
 
 .tabs {
   position: fixed; bottom: 0; left: 0; right: 0; z-index: 5;
@@ -107,8 +114,10 @@ label.f { display: block; font-size: 13px; color: var(--muted); margin: 10px 0 4
 .tune .inout b { color: var(--accent); font-weight: 700; margin-right: 3px; }
 
 /* lista pezzi */
-.toolbar { display: grid; grid-template-columns: 1fr auto; gap: 8px; margin-bottom: 10px; position: sticky; top: 53px; background: var(--bg); padding: 6px 0; z-index: 2; }
-.count { font-size: 13px; color: var(--muted); margin: 0 0 8px; }
+.toolbar { display: grid; grid-template-columns: 1fr auto; gap: 6px; margin-bottom: 2px; position: sticky; top: 54px; background: var(--bg); padding: 6px 0; z-index: 2; }
+.toolbar input[type=search], .toolbar .btn { min-height: 40px; }
+.toolbar .sort { padding: 0 12px; font-size: 14px; font-weight: 600; }
+.count { font-size: 13px; color: var(--muted); margin: 2px 0 6px; }
 .tunes { list-style: none; padding: 0; margin: 0; }
 .tune { display: flex; align-items: center; gap: 10px; padding: 9px 2px; border-bottom: 1px solid var(--line); cursor: pointer; }
 .tune .info { flex: 1; min-width: 0; }
@@ -120,7 +129,7 @@ label.f { display: block; font-size: 13px; color: var(--muted); margin: 10px 0 4
 .tune .l2 { font-size: 12.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 2px; }
 .tune .pos { margin-right: 6px; color: var(--accent); font-weight: 700; }
 .tune .tag { display: inline-block; font-size: 10.5px; line-height: 15px; padding: 0 6px; margin-left: 6px; border-radius: 99px; background: var(--card2); color: var(--text); vertical-align: 1px; }
-.tune .bpm { min-width: 40px; text-align: right; font-weight: 800; font-size: 20px; color: var(--accent); flex: none; font-variant-numeric: tabular-nums; }
+.tune .bpm { min-width: 30px; text-align: right; font-weight: 700; font-size: 14px; color: var(--accent); flex: none; font-variant-numeric: tabular-nums; }
 .tune .bpm.none { color: var(--muted); font-weight: 400; }
 .chip { display: inline-block; padding: 1px 8px; border-radius: 99px; background: var(--card2); color: var(--text); font-size: 12px; }
 button.chip { border: 1px solid var(--line); cursor: pointer; padding: 4px 10px; font-size: 13px; }
@@ -191,21 +200,29 @@ button.chip { border: 1px solid var(--line); cursor: pointer; padding: 4px 10px;
 a.btn { text-decoration: none; }
 .pl-rows .pos { color: var(--accent); font-weight: 700; }
 .pl-btn.stale { border-color: #e8c547; }
-.pl-st { margin: -4px 0 10px; font-size: 13px; color: var(--muted); }
+.pl-st { font-size: 12px; color: #e8c547; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pl-st.ok { color: var(--muted); }
 .pl-st a { color: var(--text); }
 .pl-paste { margin-top: 6px; }
 
 /* filtro per genere in All Tunes */
-.g-filter { display: flex; gap: 6px; overflow-x: auto; padding: 2px 0 8px; margin-top: 6px; scrollbar-width: none; }
+.g-filter { display: flex; gap: 6px; overflow-x: auto; padding: 2px 0 2px; margin: 0; scrollbar-width: none; }
+.g-filter:empty { display: none; }
 .g-filter::-webkit-scrollbar { display: none; }
-.chip.gf { flex: none; border: 1px solid var(--line); padding: 5px 12px; font-size: 13px; cursor: pointer; }
+.chip.gf { flex: none; border: 1px solid var(--line); padding: 3px 10px; font-size: 12.5px; cursor: pointer; }
 .chip.gf.on { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 600; }
 .chip.gf.clear { background: none; color: var(--muted); }
 
 /* aggiungere dischi partendo da una crate */
-/* "Scegli pezzi" e "playlist" sulla stessa riga per recuperare spazio */
-.crate-acts { display: flex; gap: 8px; margin-bottom: 10px; }
-.crate-acts .btn { flex: 1 1 0; min-width: 0; width: auto; margin: 0; padding: 0 10px; text-align: center; }
+/* playlist YouTube della crate: logo, stato e bottoni su una riga */
+.yt-row { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+.yt-logo { flex: none; width: 28px; height: 20px; }
+.yt-t { flex: 1; min-width: 0; line-height: 1.25; font-size: 14px; }
+.yt-t b { display: block; font-weight: 600; }
+.yt-t .pl-st { display: block; }
+.yt-t .pl-st[hidden] { display: none; }
+.yt-row .btn { flex: none; width: 86px; min-height: 40px; padding: 0; color: var(--text); }
+.yt-row .btn[hidden] { display: none; }
 
 /* + flottante: aggiunge un disco (dentro una crate, anche nella crate) */
 .fab { position: fixed; right: 16px; bottom: calc(84px + env(safe-area-inset-bottom)); z-index: 6;
@@ -280,3 +297,26 @@ textarea { width: 100%; background: var(--card); color: var(--text); border: 1px
 .chip.tp.on { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 600; }
 .chip.tp.on[data-tag="conscious"] { background: var(--ok); border-color: var(--ok); color: #06210f; }
 .tag-pick .tag-new { width: 96px; flex: none; padding: 6px 10px; font-size: 13px; border-radius: 99px; min-height: 0; }
+
+/* ordine a mano nelle crate: lucchetto nella barra, maniglie ⠿ sulle righe */
+.toolbar.with-hand { grid-template-columns: 1fr auto auto; }
+.toolbar .sort:disabled { opacity: .4; }
+.toolbar .lock { padding: 0; width: 44px; font-size: 18px; }
+.toolbar .lock.on { border-color: var(--accent); color: var(--accent); background: rgba(255, 140, 50, .1); font-weight: 600; }
+.tune .grip { flex: none; width: 32px; align-self: stretch; margin: -9px -2px -9px -6px; border: 0; background: none; color: var(--muted);
+  font-size: 22px; line-height: 1; cursor: grab; touch-action: none; padding: 0; }
+.tunes.sorting .tune { transition: transform .15s ease; }
+.tunes.sorting .tune.dragging { transition: none; z-index: 5; background: var(--card2); box-shadow: 0 6px 20px rgba(0, 0, 0, .5); border-radius: 8px; opacity: .97; }
+.tunes.sorting .tune.dragging .grip { color: var(--accent); cursor: grabbing; }
+
+/* bottoni a destra nella testata (modifica ed elimina crate) e chips della regola */
+.hacts { flex: none; display: flex; gap: 8px; }
+.hbtn.box { width: 44px; height: 40px; border: 1px solid var(--line); background: var(--card2); }
+.hbtn.box:active { border-color: var(--accent); }
+#cgc { margin: 0 0 10px; }
+#cgc .chip { padding: 6px 12px; }
+#cgc .chip.not { background: rgba(255, 90, 90, .16); color: var(--danger); border-color: var(--danger); }
+.rule-out { margin: 12px 0 0; padding: 10px 12px; border-radius: var(--radius); background: var(--card); font-size: 14px; color: var(--muted); overflow-wrap: anywhere; }
+.rule-out b { color: var(--text); }
+#cgc .chip.on { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 600; }
+.hbtn[hidden] { display: none; }

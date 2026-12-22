@@ -86,7 +86,20 @@ function modal(html, cls = '') {
   return { el, close };
 }
 
-function setTitle(t) { $('#title').textContent = t; }
+/**
+ * Testata: titolo, sottotitolo (es. "Manuale · 12 pezzi"), freccia indietro (back: hash) e bottoni a destra (acts: html).
+ * Ogni vista la richiama, così quello che non passa sparisce.
+ */
+function setTitle(t, { sub = '', back = '', acts = '' } = {}) {
+  $('#title').textContent = t;
+  $('#sub').textContent = sub;
+  $('#sub').hidden = !sub;
+  $('#hback').hidden = !back;
+  $('#hback').setAttribute('href', back || '#');
+  $('#hacts').innerHTML = acts;
+}
+const setSub = (sub) => { $('#sub').textContent = sub; $('#sub').hidden = !sub; };
+const nPezzi = (n) => `${n} ${n === 1 ? 'pezzo' : 'pezzi'}`;
 
 // ------------------------------------------------------------ generi e liste
 
@@ -107,23 +120,68 @@ function allGenres() {
   return [...m.values()].sort((a, b) => a.localeCompare(b));
 }
 
+/** Regola di una crate dinamica: "soul, !funk" → [{ g: 'soul', not: false }, { g: 'funk', not: true }]. */
+function parseRule(regola) {
+  return splitG(regola).map((x) => ({ g: x.replace(/^[!\s]+/, ''), not: x.startsWith('!') })).filter((x) => x.g);
+}
+
+/** Regola leggibile: "soul AND funk", "(soul OR disco) AND NOT funk". */
+function ruleText(c) {
+  const r = parseRule(c.regola);
+  const yes = r.filter((x) => !x.not).map((x) => x.g), no = r.filter((x) => x.not).map((x) => 'NOT ' + x.g);
+  const and = c.operatore === 'and';
+  const y = yes.join(and ? ' AND ' : ' OR ');
+  return [yes.length > 1 && !and && no.length ? `(${y})` : y, ...no].filter(Boolean).join(' AND ');
+}
+
+/**
+ * Il pezzo rispetta la regola? Generi inclusi: ne basta uno (OR) o servono tutti (AND).
+ * I generi esclusi (NOT) lasciano fuori il pezzo in entrambi i casi.
+ */
+function ruleMatch(c) {
+  const r = parseRule(c.regola).map((x) => ({ k: normG(x.g)[0], not: x.not }));
+  const yes = r.filter((x) => !x.not).map((x) => x.k), no = r.filter((x) => x.not).map((x) => x.k);
+  return (generi) => {
+    const has = normG(generi);
+    if (!r.length || no.some((k) => has.includes(k))) return false;
+    return !yes.length || (c.operatore === 'and' ? yes.every((k) => has.includes(k)) : yes.some((k) => has.includes(k)));
+  };
+}
+
 function crateTunes(c) {
   const tunes = state.data.tunes;
   if (c.tipo === 'dinamica') {
-    const rule = normG(c.regola);
-    return tunes.filter((t) => normG(t.generi + ',' + (t.tags || '')).some((g) => rule.includes(g)));
+    const ok = ruleMatch(c);
+    return tunes.filter((t) => ok(t.generi + ',' + (t.tags || '')));
   }
   const ids = new Set(state.data.manual.filter((m) => m.crate_id === c.crate_id).map((m) => m.track_id));
   return tunes.filter((t) => ids.has(t.track_id));
 }
 
-function filterSort(list, q, desc) {
+/** La crate segue l'ordine scelto a mano (lucchetto chiuso) invece dei BPM. */
+const byHand = (c) => !!c && c.ordinamento === 'mano';
+
+/**
+ * Pezzi della crate nell'ordine in cui vanno mostrati: quello scelto a mano se il lucchetto è chiuso
+ * (i pezzi entrati dopo vanno in fondo, per BPM), altrimenti per BPM crescente.
+ */
+function crateOrdered(c) {
+  const bpm = filterSort(crateTunes(c), '', false);
+  if (!byHand(c)) return bpm;
+  const pos = new Map(String(c.ordine || '').split(',').filter(Boolean).map((id, i) => [id, i]));
+  const known = bpm.filter((t) => pos.has(t.track_id)).sort((a, b) => pos.get(a.track_id) - pos.get(b.track_id));
+  return [...known, ...bpm.filter((t) => !pos.has(t.track_id))];
+}
+
+/** Ricerca testuale e ordinamento per BPM. keep: lascia l'ordine della lista (ordine a mano). */
+function filterSort(list, q, desc, keep = false) {
   const words = String(q || '').toLowerCase().split(/\s+/).filter(Boolean);
   const out = list.filter((t) => {
     if (!words.length) return true;
     const hay = [t.titolo, t.artista, t.generi, t.disco, t.posizione, t.in, t.out, t.avvisi, t.tags].join(' ').toLowerCase();
     return words.every((w) => hay.includes(w));
   });
+  if (keep) return out;
   const val = (t) => (fmtBpm(t.bpm) === '' ? null : Number(t.bpm));
   out.sort((a, b) => {
     const x = val(a), y = val(b);
@@ -420,40 +478,124 @@ function tuneRow(t, extra = '') {
 /**
  * Lista di pezzi con ricerca testuale e ordinamento per BPM (crescente di default).
  * key: identifica la lista per ricordare ricerca e ordinamento.
+ * hand: ordine a mano (solo nelle crate) { on, filtered(), toggle(), move(ids) }. Con on la lista
+ *   resta nell'ordine di getList, il BPM non si può scegliere e le maniglie ⠿ spostano i pezzi;
+ *   move riceve i track_id nel nuovo ordine. filtered(): c'è un filtro per genere attivo.
  */
-function mountList(root, key, getList, { extra, onRow, onExtra, emptyMsg, hint } = {}) {
+function mountList(root, key, getList, { extra, onRow, onExtra, emptyMsg, hand, onCount } = {}) {
   const st = state.lists[key] || (state.lists[key] = { q: '', desc: false });
+  const on = !!(hand && hand.on);
+  const fixed = !!(hand && hand.fixed); // durante la selezione: ordine a mano, ma niente maniglie né lucchetto
   root.innerHTML = `
-    <div class="toolbar">
+    <div class="toolbar ${hand && !fixed ? 'with-hand' : ''}">
       <input type="search" placeholder="Cerca titolo, artista, genere…" value="${esc(st.q)}" aria-label="Cerca">
-      <button class="btn sort" aria-label="Ordina per BPM">BPM ${st.desc ? '↓' : '↑'}</button>
+      <button class="btn sort" aria-label="Ordina per BPM" ${on ? 'disabled title="Ordine a mano: apri il lucchetto per ordinare per BPM"' : ''}>BPM ${on ? '' : st.desc ? '↓' : '↑'}</button>
+      ${hand && !fixed ? `<button class="btn lock ${on ? 'on' : ''}" aria-pressed="${on}" title="${on ? 'Ordine a mano bloccato: tocca per tornare ai BPM' : 'Ordina a mano'}" aria-label="${on ? 'Ordine a mano bloccato: tocca per tornare ai BPM' : 'Ordina a mano'}">${on ? '🔒' : '🔓'}</button>` : ''}
     </div>
-    <p class="count"></p>
-    <ul class="tunes"></ul>`;
+    <p class="count" hidden></p>
+    <ul class="tunes ${on ? 'by-hand' : ''}"></ul>`;
   const ul = $('.tunes', root);
+  let canMove = false;
   const draw = () => {
     const all = getList();
-    const list = filterSort(all, st.q, st.desc);
-    $('.count', root).textContent = (st.q ? `${list.length} di ${all.length} pezzi` : `${all.length} pezzi`) + (hint && all.length ? ' · ' + hint : '');
+    const list = filterSort(all, st.q, st.desc, on);
+    canMove = on && !fixed && !st.q && !(hand.filtered && hand.filtered()) && list.length > 1;
+    const why = on && !fixed && list.length > 1 && !canMove ? 'togli ricerca e filtri per spostare i pezzi' : '';
+    // il numero di pezzi va nella testata; qui sotto la barra solo l'avviso quando le maniglie non ci sono
+    $('.count', root).textContent = why;
+    $('.count', root).hidden = !why;
+    if (onCount) onCount(list.length);
+    const grip = canMove ? '<button class="grip" data-act="grip" aria-label="Sposta" tabindex="-1">⠿</button>' : '';
     ul.innerHTML = list.length
-      ? list.map((t) => tuneRow(t, extra ? extra(t) : '')).join('')
+      ? list.map((t) => tuneRow(t, (extra ? extra(t) : '') + grip)).join('')
       : `<li class="empty">${esc(st.q ? 'Nessun pezzo corrisponde alla ricerca' : (emptyMsg || 'Nessun pezzo'))}</li>`;
   };
   $('input', root).addEventListener('input', (e) => { st.q = e.target.value; draw(); });
   $('.sort', root).addEventListener('click', (e) => {
+    if (on) return;
     st.desc = !st.desc;
     e.currentTarget.textContent = 'BPM ' + (st.desc ? '↓' : '↑');
     draw();
   });
+  if (hand && !fixed) $('.lock', root).addEventListener('click', () => hand.toggle());
   ul.addEventListener('click', (e) => {
     const li = e.target.closest('.tune');
     if (!li) return;
     const btn = e.target.closest('[data-act]');
+    if (btn && btn.dataset.act === 'grip') return;
     if (btn && onExtra) onExtra(li.dataset.id, btn.dataset.act, btn);
     else if (onRow) onRow(li.dataset.id);
   });
+  if (on && !fixed) dragSort(ul, () => canMove, (ids) => hand.move(ids));
   draw();
   return draw;
+}
+
+/**
+ * Trascinamento delle righe dalla maniglia ⠿: la riga segue il dito, le altre si spostano per farle posto,
+ * vicino ai bordi dello schermo la pagina scorre. onDrop(ids) con i track_id nel nuovo ordine.
+ */
+function dragSort(ul, enabled, onDrop) {
+  let d = null;
+  const EDGE = 90;
+  const place = () => {
+    // spostamento della riga trascinata rispetto al suo posto, contando lo scorrimento della pagina
+    const dy = d.y - d.y0 + (window.scrollY - d.sy0);
+    d.li.style.transform = `translateY(${dy}px)`;
+    const mid = d.mids[d.from] + dy; // centri delle righe nella pagina, presi all'inizio
+    let to = d.from;
+    d.mids.forEach((m, i) => {
+      if (i < d.from && mid < m) to = Math.min(to, i);
+      if (i > d.from && mid > m) to = Math.max(to, i);
+    });
+    d.to = to;
+    d.rows.forEach((o, i) => {
+      if (o === d.li) return;
+      const shift = i >= to && i < d.from ? d.h : i <= to && i > d.from ? -d.h : 0;
+      o.style.transform = shift ? `translateY(${shift}px)` : '';
+    });
+  };
+  const scroll = () => {
+    if (!d) return;
+    const v = d.y < EDGE ? -Math.ceil((EDGE - d.y) / 6) : d.y > innerHeight - EDGE ? Math.ceil((d.y - innerHeight + EDGE) / 6) : 0;
+    if (v) { window.scrollBy(0, v); place(); }
+    d.raf = requestAnimationFrame(scroll);
+  };
+  ul.addEventListener('pointerdown', (e) => {
+    const g = e.target.closest('.grip');
+    if (!g || !enabled() || d) return;
+    e.preventDefault();
+    const li = g.closest('.tune');
+    const rows = $$('.tune', ul);
+    const mids = rows.map((o) => { const r = o.getBoundingClientRect(); return r.top + window.scrollY + r.height / 2; });
+    d = { li, rows, mids, from: rows.indexOf(li), to: rows.indexOf(li), y0: e.clientY, y: e.clientY, sy0: window.scrollY, h: li.getBoundingClientRect().height, pid: e.pointerId };
+    g.setPointerCapture(e.pointerId);
+    li.classList.add('dragging');
+    ul.classList.add('sorting');
+    if (navigator.vibrate) navigator.vibrate(15);
+    d.raf = requestAnimationFrame(scroll);
+  });
+  ul.addEventListener('pointermove', (e) => {
+    if (!d || e.pointerId !== d.pid) return;
+    d.y = e.clientY;
+    place();
+  });
+  const end = (e) => {
+    if (!d || e.pointerId !== d.pid) return;
+    cancelAnimationFrame(d.raf);
+    const { rows, from, to } = d;
+    rows.forEach((o) => { o.style.transform = ''; });
+    d.li.classList.remove('dragging');
+    ul.classList.remove('sorting');
+    d = null;
+    eatClickSoon();
+    if (e.type === 'pointercancel' || from === to) return;
+    const ids = rows.map((o) => o.dataset.id);
+    ids.splice(to, 0, ids.splice(from, 1)[0]);
+    onDrop(ids);
+  };
+  ul.addEventListener('pointerup', end);
+  ul.addEventListener('pointercancel', end);
 }
 
 /** Campi IN / OUT: come entra e come esce il pezzo (testo libero). */
@@ -626,16 +768,39 @@ function flowCrate() {
 function openAddFromHere() {
   const [view, arg] = location.hash.slice(1).split('/');
   const c = view === 'crate' ? state.data.crates.find((x) => x.crate_id === decodeURIComponent(arg || '')) : null;
-  state.flow = { step: 'search', mode: state.flow.mode || 'barcode', crate: c ? c.crate_id : undefined };
-  location.hash = '#scan';
+  const scan = () => {
+    state.flow = { step: 'search', mode: state.flow.mode || 'barcode', crate: c ? c.crate_id : undefined };
+    location.hash = '#scan';
+  };
+  if (!c || c.tipo !== 'manuale') return scan();
+  // in una crate manuale il + offre anche i pezzi già in collezione
+  const m = modal(`
+    <div class="menu-h"><b>Aggiungi a “${esc(c.nome)}”</b></div>
+    <button class="menu-b" data-m="disc">◉ Aggiungi un disco</button>
+    <button class="menu-b" data-m="pick" id="add">♪ Scegli pezzi da All Tunes</button>
+    <button class="menu-b cancel" data-m="cancel">Annulla</button>`, 'menu');
+  m.el.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-m]');
+    if (!b) return;
+    m.close();
+    if (b.dataset.m === 'disc') scan();
+    else if (b.dataset.m === 'pick') openPicker(c);
+  });
 }
 
-/** Genere da aggiungere a un pezzo perché entri in una crate dinamica (il primo della regola), se non ce l'ha già. */
+/** Generi che una crate dinamica fa aggiungere ai pezzi nuovi: tutti gli inclusi con AND, il primo con OR. */
+function crateGenres(c) {
+  const yes = parseRule(c.regola).filter((x) => !x.not).map((x) => x.g);
+  return c.operatore === 'and' ? yes : yes.slice(0, 1);
+}
+
+/** Aggiunge a un pezzo i generi che gli mancano per entrare in una crate dinamica (non toglie quelli esclusi). */
 function withCrateGenre(c, generi) {
   if (!c || c.tipo !== 'dinamica') return generi;
-  const rule = normG(c.regola);
-  if (!rule.length || normG(generi).some((g) => rule.includes(g))) return generi;
-  return cleanG([generi, splitG(c.regola)[0]].filter(Boolean).join(','));
+  const has = normG(generi);
+  if (c.operatore !== 'and' && parseRule(c.regola).some((x) => !x.not && has.includes(normG(x.g)[0]))) return generi;
+  const add = crateGenres(c).filter((g) => !has.includes(normG(g)[0]));
+  return cleanG([generi, ...add].filter(Boolean).join(','));
 }
 
 function inCollection(rel, t) {
@@ -698,12 +863,12 @@ function renderScan() {
   const c = flowCrate();
   if (!c) return;
   const manual = c.tipo === 'manuale';
-  const rule = splitG(c.regola);
+  const adds = manual ? [] : crateGenres(c);
   $('#view').insertAdjacentHTML('afterbegin', `
     <div class="crate-ctx">
       <div class="grow">Aggiungi a <b>${esc(c.nome)}</b><br><span class="hint">${manual
         ? 'i pezzi salvati vanno in All Tunes e in questa crate'
-        : `i pezzi salvati vanno in All Tunes; nella crate entrano con il genere ${rule.length > 1 ? 'di uno tra ' + esc(rule.join(', ')) : esc(rule[0] || '')} (lo aggiungo io)`}</span></div>
+        : `i pezzi salvati vanno in All Tunes; nella crate entrano quelli con ${esc(ruleText(c))}${adds.length ? ` (se manca aggiungo ${esc(adds.join(', '))})` : ''}`}</span></div>
       <button class="btn small" id="ctx-x" aria-label="Non aggiungere alla crate">✕</button>
     </div>`);
   $('#ctx-x').addEventListener('click', () => {
@@ -895,7 +1060,7 @@ function renderScanStep() {
         } else {
           const inside = new Set(crateTunes(c).map((t) => t.track_id));
           const out = saved.filter((t) => !inside.has(t.track_id)).length;
-          msg += out ? `: ${out} senza i generi di “${c.nome}”, non è nella crate` : ` e in “${c.nome}”`;
+          msg += out ? `: ${out} fuori da “${c.nome}”: non rispetta la regola` : ` e in “${c.nome}”`;
         }
       }
       toast(msg);
@@ -1426,7 +1591,7 @@ async function writeEach(ids, action, payload, verb) {
  * swipe: { run(id) } azione dello swipe, già con conferma.
  * actions: azioni sui pezzi, nel menu della pressione lunga e sotto la lista durante la selezione: { id, label, cls, run(ids) }.
  */
-function pieceList(root, key, getList, { extra, onExtra, onRow, swipe, actions, emptyMsg, rerender }) {
+function pieceList(root, key, getList, { extra, onExtra, onRow, swipe, actions, emptyMsg, rerender, hand, onCount }) {
   const sel = selOf(key);
   root.innerHTML = `
     ${sel ? `<div class="row sel-head">
@@ -1438,7 +1603,7 @@ function pieceList(root, key, getList, { extra, onExtra, onRow, swipe, actions, 
   const listEl = $('.piece-list', root);
   if (!sel) {
     mountList(listEl, key, getList, {
-      extra, onExtra, onRow, emptyMsg, hint: 'tieni premuto per le azioni, scorri a sinistra per eliminare',
+      extra, onExtra, onRow, emptyMsg, hand, onCount,
     });
     gestures($('.tunes', listEl), '.tune', {
       onSwipe: (id) => swipe.run(id),
@@ -1464,10 +1629,12 @@ function pieceList(root, key, getList, { extra, onExtra, onRow, swipe, actions, 
     },
     onExtra: (tid, act, cb) => toggle(tid, cb.checked),
     emptyMsg,
+    onCount,
+    hand: hand && { on: hand.on, fixed: true },
   });
   $('#sel-all', root).addEventListener('click', () => {
     const st = state.lists[key];
-    const shown = filterSort(getList(), st.q, st.desc).map((t) => t.track_id);
+    const shown = filterSort(getList(), st.q, st.desc, !!(hand && hand.on)).map((t) => t.track_id);
     const allOn = shown.length && shown.every((id) => sel.has(id));
     shown.forEach((id) => (allOn ? sel.delete(id) : sel.add(id)));
     redraw(); upd();
@@ -1622,7 +1789,9 @@ function renderTunes() {
   const again = () => renderTunes();
   v.innerHTML = '<div class="g-filter" id="gf"></div><div id="list"></div>';
   const tunes = genreFilter($('#gf'), 'all', () => state.data.tunes, again);
+  const total = state.data.tunes.length;
   pieceList($('#list'), 'all', tunes, {
+    onCount: (n) => setSub(n === total ? nPezzi(total) : `${n} di ${nPezzi(total)}`),
     onRow: openTuneEditor,
     swipe: { run: (id) => deleteTunes([id], again) },
     actions: [
@@ -1636,7 +1805,7 @@ function renderTunes() {
 }
 
 function renderCrates() {
-  setTitle('Crates');
+  setTitle('Crates', { sub: state.data.crates.length ? `${state.data.crates.length} crate` : '' });
   const v = $('#view');
   const cs = state.data.crates;
   const sel = selOf('crates');
@@ -1651,7 +1820,7 @@ function renderCrates() {
     ${cs.length ? `<ul class="crates">${cs.map((c) => `
       <li data-id="${esc(c.crate_id)}">
         ${sel ? `<input type="checkbox" ${sel.has(c.crate_id) ? 'checked' : ''} aria-label="Scegli">` : ''}
-        <div class="n">${esc(c.nome)}<br><span class="r">${c.tipo === 'dinamica' ? 'Dinamica: ' + esc(c.regola) : 'Manuale'}</span></div>
+        <div class="n">${esc(c.nome)}<br><span class="r">${c.tipo === 'dinamica' ? 'Dinamica: ' + esc(ruleText(c)) : 'Manuale'}</span></div>
         <div class="c">${crateTunes(c).length}</div></li>`).join('')}</ul>
       ${sel ? '' : '<p class="count">Tieni premuto per selezionare, scorri a sinistra per eliminare</p>'}`
       : '<div class="empty">Nessuna crate. Creane una dinamica (per genere) o manuale.</div>'}
@@ -1688,21 +1857,106 @@ function renderCrates() {
   upd();
 }
 
+/**
+ * Editor della regola di una crate dinamica: operatore AND/OR e generi/tag da includere o escludere (NOT).
+ * Restituisce la funzione che dà { regola, operatore } come vanno salvati.
+ */
+function ruleEditor(root, c = {}) {
+  let and = c.operatore === 'and';
+  const items = new Map(); // genere normalizzato → { g, not }
+  const put = (it) => items.set(normG(it.g)[0], it);
+  parseRule(c.regola).forEach(put);
+  // l'ordine dei chips resta fermo mentre si tocca
+  const names = new Map();
+  const name = (g) => { const k = normG(g)[0]; if (k && !names.has(k)) names.set(k, g); };
+  [...[...items.values()].map((x) => x.g), ...allGenres(), ...allTags()].forEach(name);
+  root.innerHTML = `
+    <label class="f">Generi e tag</label>
+    <div class="seg two" id="cop"><button type="button" data-op="or">OR · almeno uno</button><button type="button" data-op="and">AND · tutti</button></div>
+    <p class="hint">Tocca un genere per includerlo, ancora per escluderlo (NOT), ancora per toglierlo.</p>
+    <div class="chips" id="cgc"></div>
+    <input type="text" id="cg" autocapitalize="none" enterkeyhint="done" placeholder="Cerca o aggiungi un genere…" aria-label="Cerca o aggiungi un genere o tag">
+    <p class="rule-out" id="cgr" aria-live="polite"></p>`;
+  const inp = $('#cg', root);
+  const value = () => {
+    const all = new Map(items);
+    parseRule(inp.value).forEach((it) => all.set(normG(it.g)[0], it)); // anche quello che stai ancora scrivendo
+    return { regola: [...all.values()].map((x) => (x.not ? '!' : '') + x.g).join(', '), operatore: and ? 'and' : '' };
+  };
+  const draw = () => {
+    $$('#cop button', root).forEach((x) => {
+      const on = (x.dataset.op === 'and') === and;
+      x.classList.toggle('on', on);
+      x.setAttribute('aria-pressed', on);
+    });
+    // scrivendo restano i chips che contengono il testo (niente riquadro dei suggerimenti: sparendo sposterebbe i chips sotto il dito)
+    const q = normG(inp.value.replace(/^[!\s]+/, '')).join('');
+    $('#cgc', root).innerHTML = [...names].filter(([k]) => !q || k.includes(q)).map(([k, g]) => {
+      const it = items.get(k);
+      return `<button type="button" class="chip ${it ? (it.not ? 'not' : 'on') : ''}" data-g="${esc(g)}">${it && it.not ? '<b>NOT</b> ' : ''}${esc(g)}</button>`;
+    }).join('');
+    const v = value();
+    $('#cgr', root).innerHTML = v.regola
+      ? `<b>${esc(ruleText(v))}</b> · ${nPezzi(crateTunes({ tipo: 'dinamica', ...v }).length)}` : 'Scegli almeno un genere o un tag';
+  };
+  // i generi seguiti da una virgola (o Invio) diventano chips
+  const commit = (all) => {
+    const parts = inp.value.split(',');
+    const rest = all ? '' : parts.pop().trimStart();
+    parseRule(parts.join(',')).forEach((it) => { name(it.g); put(it); });
+    inp.value = rest;
+    draw();
+  };
+  inp.addEventListener('input', () => { if (inp.value.includes(',')) commit(false); else draw(); });
+  inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); commit(true); } });
+  root.addEventListener('click', (e) => {
+    const op = e.target.closest('[data-op]');
+    if (op) { and = op.dataset.op === 'and'; draw(); return; }
+    const b = e.target.closest('[data-g]');
+    if (!b) return;
+    const k = normG(b.dataset.g)[0], it = items.get(k);
+    if (!it) put({ g: b.dataset.g, not: false });
+    else if (!it.not) it.not = true;
+    else items.delete(k);
+    inp.value = '';
+    draw();
+  });
+  draw();
+  return value;
+}
+
+/** Modifica di una crate: nome e, se dinamica, la regola. */
+function openEditCrate(c) {
+  const dyn = c.tipo === 'dinamica';
+  const m = modal(`
+    <h2>Modifica crate</h2>
+    <label class="f">Nome</label><input type="text" id="cn" value="${esc(c.nome)}">
+    ${dyn ? '<div id="dyn"></div>' : '<p class="hint">Crate manuale: i pezzi li scegli tu.</p>'}
+    <div class="actions"><button class="btn" data-a="cancel">Annulla</button><button class="btn primary" data-a="ok">Salva</button></div>`);
+  const rule = dyn ? ruleEditor($('#dyn', m.el), c) : () => ({});
+  m.el.addEventListener('click', (e) => safe(async () => {
+    const a = e.target.closest('[data-a]')?.dataset.a;
+    if (a === 'cancel') return m.close();
+    if (a === 'ok') {
+      await write('updateCrate', { crate_id: c.crate_id, nome: $('#cn', m.el).value, ...rule() }, 'Salvo la crate…');
+      m.close();
+      toast('Crate aggiornata');
+      renderCrate(c.crate_id);
+    }
+  }));
+}
+
 function openNewCrate() {
-  const genres = allGenres();
   let tipo = 'dinamica';
   const m = modal(`
     <h2>Nuova crate</h2>
     <label class="f">Nome</label><input type="text" id="cn" placeholder="es. Sabato Disco Club">
     <label class="f">Tipo</label>
     <div class="seg two" id="ct"><button data-t="dinamica" class="on">Dinamica</button><button data-t="manuale">Manuale</button></div>
-    <div id="dyn">
-      <p class="hint">Contiene tutti i pezzi con almeno uno di questi generi, anche quelli che aggiungerai in futuro.</p>
-      <label class="f">Generi</label><input type="text" id="cg" class="g-in" autocapitalize="none" placeholder="es. disco, italo-disco">
-      ${genres.length ? `<div class="chips">${genres.map((g) => `<button class="chip" data-g="${esc(g)}">${esc(g)}</button>`).join('')}</div>` : ''}
-    </div>
+    <div id="dyn"></div>
     <p class="hint" id="man" hidden>Dopo averla creata aggiungi un disco o scegli i pezzi da All Tunes.</p>
     <div class="actions"><button class="btn" data-a="cancel">Annulla</button><button class="btn primary" data-a="ok">Crea</button></div>`);
+  const rule = ruleEditor($('#dyn', m.el));
   $('#ct', m.el).addEventListener('click', (e) => {
     const b = e.target.closest('button'); if (!b) return;
     tipo = b.dataset.t;
@@ -1711,18 +1965,10 @@ function openNewCrate() {
     $('#man', m.el).hidden = tipo === 'dinamica';
   });
   m.el.addEventListener('click', (e) => safe(async () => {
-    const g = e.target.closest('[data-g]');
-    if (g) {
-      const inp = $('#cg', m.el);
-      const cur = splitG(inp.value);
-      if (!cur.some((x) => x.toLowerCase() === g.dataset.g.toLowerCase())) cur.push(g.dataset.g);
-      inp.value = cur.join(', ');
-      return;
-    }
     const a = e.target.closest('[data-a]')?.dataset.a;
     if (a === 'cancel') return m.close();
     if (a === 'ok') {
-      const d = await write('createCrate', { nome: $('#cn', m.el).value, tipo, regola: cleanG($('#cg', m.el).value) }, 'Creo la crate…');
+      const d = await write('createCrate', { nome: $('#cn', m.el).value, tipo, ...rule() }, 'Creo la crate…');
       m.close();
       location.hash = '#crate/' + d.created;
     }
@@ -1730,47 +1976,59 @@ function openNewCrate() {
   setTimeout(() => $('#cn', m.el).focus(), 50);
 }
 
+const YT_LOGO = `<svg class="yt-logo" viewBox="0 0 28 20" role="img" aria-label="YouTube">
+  <rect width="28" height="20" rx="5" fill="#f00"/><path d="M11 5.8v8.4l7.4-4.2z" fill="#fff"/></svg>`;
+
 function renderCrate(id) {
   const c = state.data.crates.find((x) => x.crate_id === id);
   if (!c) { location.hash = '#crates'; return; }
-  setTitle(c.nome);
-  const v = $('#view');
   const manual = c.tipo === 'manuale';
+  const kind = manual ? 'Manuale' : 'Dinamica: ' + ruleText(c);
+  const total = crateTunes(c).length;
+  setTitle(c.nome, {
+    sub: `${nPezzi(total)} · ${kind}`, back: '#crates',
+    acts: `<button class="hbtn box" id="edit" aria-label="Modifica crate" title="Modifica crate">✎</button>
+      <button class="hbtn box danger" id="del" aria-label="Elimina crate" title="Elimina crate">🗑</button>`,
+  });
+  const v = $('#view');
   v.innerHTML = `
-    <div class="row" style="margin-bottom:8px">
-      <button class="btn small" id="back">← Crates</button>
-      <span class="hint grow">${manual ? 'Manuale' : 'Dinamica: ' + esc(c.regola)}</span>
-      <button class="btn small danger" id="del" aria-label="Elimina crate">Elimina</button>
+    <div class="yt-row">
+      ${YT_LOGO}
+      <div class="yt-t"><b>Playlist</b><span id="pl-st" class="pl-st" hidden></span></div>
+      <button class="btn small pl-btn" id="pl"></button>
+      <a class="btn small" id="pl-yt" target="_blank" rel="noopener" title="Apri la playlist su YouTube" hidden>Apri</a>
     </div>
-    <div class="crate-acts">
-      ${manual ? '<button class="btn crate-add" id="add" title="Scegli pezzi da All Tunes">+ Scegli pezzi</button>' : ''}
-      <button class="btn pl-btn" id="pl" title="Playlist YouTube"></button>
-    </div>
-    <p class="pl-st" id="pl-st" hidden></p>
     <div class="g-filter" id="gf"></div>
     <div id="list"></div>`;
-  $('#back').addEventListener('click', () => { location.hash = '#crates'; });
+  $('#edit').addEventListener('click', () => openEditCrate(c));
   $('#del').addEventListener('click', () => safe(async () => {
     if (!confirm(`Eliminare la crate “${c.nome}”? I pezzi restano in All Tunes.`)) return;
     await write('deleteCrate', { crate_id: id }, 'Elimino…');
     toast('Crate eliminata');
     location.hash = '#crates';
   }));
-  if (manual) $('#add').addEventListener('click', () => openPicker(c));
-  const plList = () => filterSort(crateTunes(c), '', false); // la playlist va sempre in BPM crescente
+  const plList = () => crateOrdered(c); // la playlist segue l'ordine della crate (BPM crescente o a mano)
   const st = plStatus(c, plList());
-  $('#pl').textContent = st ? '↻ Aggiorna playlist' : '♫ Crea playlist';
-  $('#pl').classList.toggle('stale', !!st && !st.ok);
+  // tutto su una riga: logo, stato della playlist e, se è collegata, due bottoni uguali (Aggiorna e Apri)
+  $('#pl').textContent = st ? 'Aggiorna' : 'Crea';
+  $('#pl').title = st ? 'Aggiorna la playlist su YouTube' : 'Crea una playlist su YouTube';
   if (st) {
-    const todo = [st.ok ? '✓ sincronizzata' : '', st.added && `${st.added} da aggiungere`, st.removed && `${st.removed} da togliere`,
-      st.order && 'ordine cambiato', st.noVideo && `${st.noVideo} senza video`].filter(Boolean).join(' · ');
-    $('#pl-st').hidden = false;
-    $('#pl-st').innerHTML = `<a href="${esc(st.url)}" target="_blank" rel="noopener">Playlist YouTube</a> ·
-      ${esc(todo)}`;
+    $('#pl-yt').href = st.url;
+    $('#pl-yt').hidden = false;
+    const el = $('#pl-st');
+    const parts = (f) => [st.added && f[0], st.removed && f[1], st.order && 'ordine cambiato', st.noVideo && `${st.noVideo} senza video`].filter(Boolean).join(' · ');
+    const full = parts([`${st.added} da aggiungere`, `${st.removed} da togliere`]);
+    // una cosa sola: per esteso; di più: +2 · −1, per stare nella riga
+    const why = full.includes(' · ') ? parts([`+${st.added}`, `−${st.removed}`]) : full;
+    el.textContent = [st.ok ? '✓ sincronizzata' : '', why].filter(Boolean).join(' · ');
+    el.title = full;
+    el.classList.toggle('ok', st.ok);
+    el.hidden = false;
   }
+  $('#pl').classList.toggle('stale', !!st && !st.ok);
   $('#pl').addEventListener('click', () => openPlaylist(c, plList(), () => renderCrate(id)));
   const again = () => renderCrate(id);
-  const shown = genreFilter($('#gf'), 'crate:' + id, () => crateTunes(c), again);
+  const shown = genreFilter($('#gf'), 'crate:' + id, () => crateOrdered(c), again);
   pieceList($('#list'), 'crate:' + id, shown, {
     onRow: openTuneEditor,
     // in una crate manuale lo swipe toglie il pezzo dalla crate; in una dinamica (per genere) lo elimina da All Tunes
@@ -1784,7 +2042,48 @@ function renderCrate(id) {
     ],
     emptyMsg: manual ? 'Crate vuota: aggiungi un disco o scegli i pezzi da All Tunes' : 'Nessun pezzo con questi generi',
     rerender: again,
+    hand: handOrder(c, again),
+    onCount: (n) => setSub(`${n === total ? nPezzi(total) : `${n} di ${nPezzi(total)}`} · ${kind}`),
   });
+}
+
+/** Salvataggi dell'ordine a mano, uno dopo l'altro (si può trascinare di nuovo prima che il server risponda). */
+let orderSaving = Promise.resolve();
+
+/**
+ * Ordine a mano di una crate. Il lucchetto chiuso fissa l'ordine (niente BPM); ogni spostamento si salva subito.
+ * Aprendo il lucchetto si torna ai BPM, ma l'ordine a mano resta salvato e torna richiudendolo.
+ */
+function handOrder(c, again) {
+  const gsel = (state.genreSel || {})['crate:' + c.crate_id];
+  return {
+    on: byHand(c),
+    filtered: () => !!(gsel && gsel.size),
+    toggle: () => safe(async () => {
+      if (byHand(c)) {
+        await write('setCrateOrder', { crate_id: c.crate_id, ordinamento: '' }, 'Torno ai BPM…');
+        toast('Ordine per BPM. L\'ordine a mano resta salvato');
+      } else {
+        // si parte dall'ordine a mano salvato, se c'è, altrimenti da quello che si vede adesso
+        const st = state.lists['crate:' + c.crate_id] || {};
+        const start = c.ordine ? crateOrdered({ ...c, ordinamento: 'mano' }) : filterSort(crateTunes(c), '', !!st.desc);
+        await write('setCrateOrder', { crate_id: c.crate_id, ordinamento: 'mano', ordine: start.map((t) => t.track_id) }, 'Blocco l\'ordine…');
+        toast('Ordine bloccato: trascina ⠿ per spostare i pezzi');
+      }
+      again();
+    }),
+    move: (ids) => {
+      const cur = state.data.crates.find((x) => x.crate_id === c.crate_id);
+      if (!cur) return;
+      cur.ordine = ids.join(',');
+      setData(state.data);
+      again();
+      const payload = { crate_id: c.crate_id, ordinamento: 'mano', ordine: ids };
+      orderSaving = orderSaving
+        .then(() => api('setCrateOrder', payload))
+        .catch((e) => toast('Ordine non salvato: ' + e.message, true));
+    },
+  };
 }
 
 /** Scelta manuale dei pezzi da aggiungere a una crate. */
@@ -1982,7 +2281,7 @@ function genreCounts() {
   const n = new Map();
   const add = (g) => n.set(g, (n.get(g) || 0) + 1);
   (state.data?.tunes || []).forEach((t) => splitG(t.generi).forEach(add));
-  (state.data?.crates || []).forEach((c) => splitG(c.regola).forEach(add));
+  (state.data?.crates || []).forEach((c) => parseRule(c.regola).forEach((x) => add(x.g)));
   return [...n.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map((x) => x[0]);
 }
 
