@@ -793,9 +793,12 @@ function ytPlaylist_(req) {
   var out = { added: 0, removed: 0, moved: 0, total: ids.length, error: '', created: false };
   var items = null;
   if (plId) {
-    try { items = ytItems_(plId); } catch (e) {
+    try {
+      // appena creata (req.fresh): YouTube può non "vederla" ancora, si aspetta invece di crearne un'altra
+      items = req.fresh ? ytRetry_(function () { return ytItems_(plId); }, true) : ytItems_(plId);
+    } catch (e) {
       if (/YouTube non attivo/.test(String(e.message))) throw e;
-      if (!/not ?found|404/i.test(String(e.message))) throw new Error(ytError_(e));
+      if (req.fresh || !/not ?found|404/i.test(String(e.message))) throw new Error(ytError_(e));
       plId = ''; // playlist cancellata su YouTube: se ne crea una nuova
     }
   }
@@ -834,7 +837,8 @@ function ytPlaylist_(req) {
         keep.splice(i, 0, it);
         out.moved++;
       } else {
-        var r = ytInsert_(plId, res, i, i === keep.length);
+        // finché la playlist nuova non ha ancora un video, YouTube può rifiutare le aggiunte: si aspetta di più
+        var r = ytInsert_(plId, res, i, i === keep.length, out.created && out.added === 0);
         keep.splice(i, 0, { id: r.id, videoId: vid });
         out.added++;
       }
@@ -855,11 +859,11 @@ function ytPlaylist_(req) {
  * Aggiunge un video alla playlist. In fondo (append) senza indicare la posizione:
  * su una playlist appena creata YouTube a volte rifiuta "position" (manualSortRequired).
  */
-function ytInsert_(plId, res, pos, append) {
+function ytInsert_(plId, res, pos, append, fresh) {
   var snippet = { playlistId: plId, resourceId: res };
   if (!append) snippet.position = pos;
   try {
-    return ytRetry_(function () { return youtube_().PlaylistItems.insert({ snippet: snippet }, 'snippet'); });
+    return ytRetry_(function () { return youtube_().PlaylistItems.insert({ snippet: snippet }, 'snippet'); }, fresh);
   } catch (e) {
     if (append || !/manualSortRequired|position/i.test(String(e.message))) throw e;
     delete snippet.position; // la playlist non accetta posizioni: lo mette in fondo
@@ -871,12 +875,16 @@ function ytInsert_(plId, res, pos, append) {
  * Riprova le chiamate a YouTube che falliscono per poco: subito dopo la creazione la playlist
  * può risultare "non trovata" per qualche secondo, e ogni tanto il servizio risponde 409/500/503.
  */
-function ytRetry_(fn) {
+function ytRetry_(fn, fresh) {
+  // playlist appena creata: qualsiasi errore (tranne la quota) può voler dire "non ancora pronta",
+  // e YouTube non lo dice sempre con le stesse parole; si riprova più a lungo (circa 30 s in tutto)
+  var max = fresh ? 7 : 4;
   for (var t = 0; ; t++) {
     try { return fn(); } catch (e) {
       var m = String((e && e.message) || e);
-      if (t >= 4 || /quota/i.test(m) || !/playlistNotFound|not ?found|404|409|SERVICE_UNAVAILABLE|backendError|500|503|internal/i.test(m)) throw e;
-      Utilities.sleep(1000 * (t + 1));
+      var transient = /playlistNotFound|not ?found|cannot be found|404|409|SERVICE_UNAVAILABLE|backendError|500|503|internal/i.test(m);
+      if (t >= max || /quota|YouTube non attivo/i.test(m) || (!fresh && !transient)) throw e;
+      Utilities.sleep(fresh ? 1500 * (t + 1) : 1000 * (t + 1));
     }
   }
 }
