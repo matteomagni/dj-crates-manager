@@ -362,3 +362,11 @@ body.has-player .fab { bottom: calc(142px + env(safe-area-inset-bottom)); }
 body.has-player .toast { bottom: calc(142px + env(safe-area-inset-bottom)); }
 body.has-player.has-fab .toast { bottom: calc(214px + env(safe-area-inset-bottom)); }
 body:has(.sel-bar) .player { display: none; }
+/* riquadro del video YouTube durante l'anteprima: le regole di YouTube lo vogliono visibile, almeno 200×200 */
+.yt-box { position: fixed; left: 0; right: 0; bottom: calc(122px + env(safe-area-inset-bottom)); z-index: 5;
+  height: 210px; background: #000; display: flex; justify-content: center; }
+.yt-box[hidden], body:has(.sel-bar) .yt-box { display: none; }
+.yt-box > * { width: 100%; max-width: 374px; height: 210px; border: 0; }
+body.has-yt { padding-bottom: calc(340px + env(safe-area-inset-bottom)); }
+body.has-yt .fab { bottom: calc(352px + env(safe-area-inset-bottom)); }
+body.has-yt .toast, body.has-yt.has-fab .toast { bottom: calc(352px + env(safe-area-inset-bottom)); }
