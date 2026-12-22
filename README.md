@@ -62,12 +62,16 @@ Ogni modifica pubblicata in `docs/` sul branch master aggiorna l'app.
   - **Chips dei generi** sopra la lista: toccane uno o più per vedere solo i pezzi con almeno uno di quei generi
     (si combina con la ricerca e con "Tutti" della selezione); **✕ tutti** toglie il filtro.
     Ci sono anche nella pagina di ogni crate, con i soli generi dei suoi pezzi.
-- **Ascolta** (pressione lunga su un pezzo, in All Tunes o in una crate): suona l'anteprima di 30 secondi di Deezer
-  e poi i pezzi successivi della lista, nell'ordine in cui li vedi (con ricerca e filtri). La barra in basso ha
-  ⏮ ⏯ ⏭ e ✕; toccando il titolo si apre la scheda del pezzo (con il link al video intero su YouTube, se c'è).
-  È un normale audio: continua con l'app in sottofondo o lo schermo spento, con i comandi nella schermata di blocco.
-  I pezzi che Deezer non ha vengono saltati. Se il telefono non raggiunge Deezer, la ricerca passa dallo script
-  (serve la versione nuova di `Code.gs`, azione `dzSearch`).
+- **Ascolta** (pressione lunga su un pezzo, in All Tunes o in una crate): 30 secondi del pezzo, poi i successivi
+  della lista, nell'ordine in cui li vedi (con ricerca e filtri). La barra in basso ha ⏮ ⏯ ⏭ e ✕; toccando il titolo
+  si apre la scheda del pezzo. Fonti, in ordine:
+  - **Deezer**, solo se titolo, artista e versione tornano (stesso controllo delle playlist: un dub, una live o un
+    remix non valgono per l'originale). È un normale audio: continua a schermo spento, con i comandi nella schermata di blocco.
+  - altrimenti **YouTube**: il video già scelto per il pezzo o il migliore della ricerca (che resta salvato sul telefono:
+    le ricerche sono 100 al giorno). 30 secondi da un terzo del pezzo, dopo l'intro, in un riquadro sopra la barra
+    (YouTube lo vuole visibile). Senza Premium si ferma a schermo spento.
+  - se non c'è né l'uno né l'altro lo dice e passa al pezzo dopo.
+  Se il telefono non raggiunge Deezer, la ricerca passa dallo script (serve la versione di `Code.gs` con `dzSearch`).
 - **Crates**:
   - *dinamica*: tutti i pezzi che rispettano la regola, anche quelli aggiunti in futuro. La regola è fatta di generi e tag:
     **OR** (ne basta uno) o **AND** (servono tutti); toccando di nuovo un genere lo escludi (**NOT**). Gli esclusi restano
