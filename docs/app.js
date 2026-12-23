@@ -534,7 +534,7 @@ function mountList(root, key, getList, { extra, onRow, onExtra, emptyMsg, hand, 
     // il numero di pezzi va nella testata; qui sotto la barra solo l'avviso quando le maniglie non ci sono
     $('.count', root).textContent = why;
     $('.count', root).hidden = !why;
-    if (onCount) onCount(list.length);
+    if (onCount) onCount(list.length, list);
     const grip = canMove ? '<button class="grip" data-act="grip" aria-label="Sposta" tabindex="-1">' + ic('grip') + '</button>' : '';
     ul.innerHTML = list.length
       ? list.map((t) => tuneRow(t, (extra ? extra(t) : '') + grip)).join('')
@@ -1269,6 +1269,21 @@ const secs = (d) => {
   return p.reduce((a, x) => a * 60 + x, 0);
 };
 const fmtDur = (s) => (s ? Math.floor(s / 60) + ':' + String(Math.round(s % 60)).padStart(2, '0') : '');
+
+/** Tempo totale in breve: "48 min", "1h 05m". */
+const fmtTot = (s) => {
+  const m = Math.round(s / 60);
+  return m < 60 ? `${m} min` : `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, '0')}m`;
+};
+/**
+ * Somma delle durate dei pezzi. Se qualche pezzo non ha la durata (Discogs non la dà), il totale
+ * finisce con "+": è il minimo, il tempo vero è di più. Nessuna durata: stringa vuota.
+ */
+function totDur(list) {
+  let s = 0, miss = 0;
+  list.forEach((t) => { const d = tuneDur(t); if (d) s += d; else miss++; });
+  return s ? fmtTot(s) + (miss ? '+' : '') : '';
+}
 
 /** Durata del pezzo sul disco (dalla tracklist di Discogs), in secondi. */
 function tuneDur(t) {
@@ -2163,7 +2178,7 @@ function renderCrates() {
     ${cs.length ? `<ul class="crates">${cs.map((c) => `
       <li data-id="${esc(c.crate_id)}">
         ${sel ? `<input type="checkbox" ${sel.has(c.crate_id) ? 'checked' : ''} aria-label="Scegli">` : ''}
-        <div class="n">${esc(c.nome)}<br><span class="r">${c.tipo === 'dinamica' ? 'Dinamica: ' + esc(ruleText(c)) : 'Manuale'}</span></div>
+        <div class="n">${esc(c.nome)}<br><span class="r">${[c.tipo === 'dinamica' ? 'Dinamica: ' + esc(ruleText(c)) : 'Manuale', totDur(crateTunes(c))].filter(Boolean).join(' · ')}</span></div>
         <div class="c">${crateTunes(c).length}</div></li>`).join('')}</ul>
       ${sel ? '' : '<p class="count">Tieni premuto per selezionare, scorri a sinistra per eliminare</p>'}`
       : '<div class="empty">Nessuna crate. Creane una dinamica (per genere) o manuale.</div>'}
@@ -2327,9 +2342,11 @@ function renderCrate(id) {
   if (!c) { location.hash = '#crates'; return; }
   const manual = c.tipo === 'manuale';
   const kind = manual ? 'Manuale' : 'Dinamica: ' + ruleText(c);
-  const total = crateTunes(c).length;
+  const all = crateTunes(c);
+  const total = all.length;
+  const subOf = (n, list) => [n === total ? total : `${n} di ${total}`, totDur(list), kind].filter(Boolean).join(' · ');
   setTitle(c.nome, {
-    sub: `${total} · ${kind}`, back: '#crates',
+    sub: subOf(total, all), back: '#crates',
     acts: `<button class="hbtn box" id="edit" aria-label="Modifica crate" title="Modifica crate">${ic('edit')}</button>
       <button class="hbtn box danger" id="del" aria-label="Elimina crate" title="Elimina crate">${ic('trash')}</button>`,
   });
@@ -2386,7 +2403,7 @@ function renderCrate(id) {
     emptyMsg: manual ? 'Crate vuota: aggiungi un disco o scegli i pezzi da All Tunes' : 'Nessun pezzo con questi generi',
     rerender: again,
     hand: handOrder(c, again),
-    onCount: (n) => setSub(`${n === total ? total : `${n} di ${total}`} · ${kind}`),
+    onCount: (n, list) => setSub(subOf(n, list)),
   });
 }
 
