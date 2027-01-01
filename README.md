@@ -87,10 +87,12 @@ Ogni modifica pubblicata in `docs/` sul branch master aggiorna l'app.
     La riga con il logo YouTube dice se la playlist è sincronizzata o cosa è cambiato (`+2 −1` = 2 pezzi da aggiungere,
     1 da togliere), con **Aggiorna** e **Apri**; se non c'è ancora, **Crea**.
   - **Ordinamento** (crate manuali e dinamiche): il bottone accanto alla ricerca offre **BPM crescente** e **Manuale**.
-    Con Manuale su ogni pezzo compare una maniglia: trascinala per spostarlo. Ogni spostamento si salva da solo.
-    La prima volta si parte dall'ordine per BPM; i pezzi che entrano dopo vanno in fondo. Con una ricerca o un filtro
-    per genere attivi le maniglie spariscono. Tornando a BPM l'ultimo ordine manuale resta salvato: scegliendo di nuovo
-    Manuale lo ritrovi. La playlist YouTube segue l'ordinamento scelto.
+    Su ogni pezzo c'è sempre una maniglia: trascinala per spostarlo e la crate passa da sola a Manuale (se eri in BPM,
+    si parte dall'ordine per BPM). Ogni spostamento resta anche riaprendo l'app; i pezzi che entrano dopo vanno in fondo.
+    Con una ricerca o un filtro per genere attivi le maniglie spariscono.
+    In Manuale il menu offre **Salva quest'ordine**: tornando a Manuale dai BPM ritrovi l'ordine salvato (senza ordine
+    salvato, l'ultimo ordine a mano), e **Torna all'ordine salvato** annulla gli spostamenti fatti dopo.
+    La playlist YouTube segue l'ordinamento scelto.
 - **+ flottante** (in basso a destra in All Tunes, Crates e nella pagina di ogni crate): apre l'aggiunta di un disco.
   Da All Tunes o dall'elenco delle crate i pezzi vanno solo in All Tunes; dalla pagina di una crate vanno
   in All Tunes **e in quella crate**, e alla fine si torna alla crate.
@@ -109,7 +111,7 @@ Ogni modifica pubblicata in `docs/` sul branch master aggiorna l'app.
 - **Tieni premuto** una riga per iniziare la selezione multipla, poi tocca le altre (o "Tutti", che segue la ricerca).
   In fondo compaiono **Aggiungi a crate** ed **Elimina** (in una crate manuale: **Togli dalla crate**). "Fine" chiude la selezione.
 - Nel foglio ogni crate ha il suo tab, che si aggiorna da solo (è una formula: non scriverci dentro). Il tab resta
-  sempre in ordine di BPM; l'ordine a mano è nelle colonne `ordinamento` e `ordine` del tab Crates.
+  sempre in ordine di BPM; l'ordine a mano è nelle colonne `ordinamento`, `ordine` e `ordine_salvato` del tab Crates.
 
 ### IN e OUT
 Due note libere accanto al BPM: come entra il pezzo (IN, es. "16 battute di cassa") e come esce

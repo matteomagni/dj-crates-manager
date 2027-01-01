@@ -30,6 +30,8 @@ const ICONS = {
   pause: '<rect x="6" y="4.5" width="4" height="15" rx="1" fill="currentColor"/><rect x="14" y="4.5" width="4" height="15" rx="1" fill="currentColor"/>',
   prev: '<path d="M18 5.5v13a.8.8 0 0 1-1.2.7L8 13a1.2 1.2 0 0 1 0-2l8.8-6.2a.8.8 0 0 1 1.2.7Z" fill="currentColor"/><path d="M6 5v14"/>',
   next: '<path d="M6 5.5v13a.8.8 0 0 0 1.2.7L16 13a1.2 1.2 0 0 0 0-2L7.2 4.8a.8.8 0 0 0-1.2.7Z" fill="currentColor"/><path d="M18 5v14"/>',
+  save: '<path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><path d="M17 21v-8H7v8M7 3v5h8"/>',
+  undo: '<path d="M3 7v6h6"/><path d="M21 17a9 9 0 0 0-15-6.7L3 13"/>',
   warn: '<path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z"/><path d="M12 9v4M12 17h.01"/>',
 };
 const ic = (name) => `<svg class="ic ic-${name}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name]}</svg>`;
@@ -193,11 +195,12 @@ const byHand = (c) => !!c && c.ordinamento === 'mano';
 /**
  * Pezzi della crate nell'ordine in cui vanno mostrati: quello a mano con Manuale
  * (i pezzi entrati dopo vanno in fondo, per BPM), altrimenti per BPM crescente.
+ * seq: una sequenza di track_id da usare al posto di quella attuale (es. l'ordine salvato).
  */
-function crateOrdered(c) {
+function crateOrdered(c, seq) {
   const bpm = filterSort(crateTunes(c), '', false);
-  if (!byHand(c)) return bpm;
-  const pos = new Map(String(c.ordine || '').split(',').filter(Boolean).map((id, i) => [id, i]));
+  if (!byHand(c) && seq == null) return bpm;
+  const pos = new Map(String(seq == null ? c.ordine || '' : seq).split(',').filter(Boolean).map((id, i) => [id, i]));
   const known = bpm.filter((t) => pos.has(t.track_id)).sort((a, b) => pos.get(a.track_id) - pos.get(b.track_id));
   return [...known, ...bpm.filter((t) => !pos.has(t.track_id))];
 }
@@ -508,7 +511,7 @@ function tuneRow(t, extra = '') {
  * Lista di pezzi con ricerca testuale e ordinamento per BPM (crescente di default).
  * key: identifica la lista per ricordare ricerca e ordinamento.
  * hand: ordinamento BPM/manuale (solo nelle crate) { on, filtered(), set(manuale), move(ids) }. Con on la lista
- *   resta nell'ordine di getList, il BPM non si può scegliere e le maniglie ⠿ spostano i pezzi;
+ *   resta nell'ordine di getList. Le maniglie ⠿ ci sono sempre: spostando un pezzo si passa a manuale;
  *   move riceve i track_id nel nuovo ordine. filtered(): c'è un filtro per genere attivo.
  */
 function mountList(root, key, getList, { extra, onRow, onExtra, emptyMsg, hand, onCount } = {}) {
@@ -529,7 +532,7 @@ function mountList(root, key, getList, { extra, onRow, onExtra, emptyMsg, hand, 
   const draw = () => {
     const all = getList();
     const list = filterSort(all, st.q, st.desc, on);
-    canMove = on && !fixed && !st.q && !(hand.filtered && hand.filtered()) && list.length > 1;
+    canMove = !!hand && !fixed && !st.q && !(hand.filtered && hand.filtered()) && list.length > 1;
     const why = on && !fixed && list.length > 1 && !canMove ? 'togli ricerca e filtri per spostare i pezzi' : '';
     // il numero di pezzi va nella testata; qui sotto la barra solo l'avviso quando le maniglie non ci sono
     $('.count', root).textContent = why;
@@ -555,7 +558,7 @@ function mountList(root, key, getList, { extra, onRow, onExtra, emptyMsg, hand, 
     if (btn && onExtra) onExtra(li.dataset.id, btn.dataset.act, btn);
     else if (onRow) onRow(li.dataset.id);
   });
-  if (on && !fixed) dragSort(ul, () => canMove, (ids) => hand.move(ids));
+  if (hand && !fixed) dragSort(ul, () => canMove, (ids) => hand.move(ids));
   draw();
   return draw;
 }
@@ -2417,6 +2420,7 @@ function saveOrder(crateId, change) {
   if (!cur) return;
   cur.ordinamento = change.ordinamento;
   if (change.ordine) cur.ordine = change.ordine.join(',');
+  if (change.ordine_salvato) cur.ordine_salvato = change.ordine_salvato.join(',');
   setData(state.data);
   orderRev++;
   orderSaving = orderSaving
@@ -2425,40 +2429,53 @@ function saveOrder(crateId, change) {
 }
 
 /**
- * Ordinamento di una crate: BPM crescente o manuale (con le maniglie). Ogni spostamento si salva subito.
- * Tornando ai BPM l'ultimo ordine a mano resta salvato, e si ritrova scegliendo di nuovo Manuale.
+ * Ordinamento di una crate: BPM crescente o manuale. Le maniglie ci sono sempre: spostando un pezzo
+ * (anche in BPM) la crate passa a Manuale e l'ordine corrente si salva subito.
+ * A parte c'è l'ordine salvato (Salva quest'ordine): scegliendo Manuale dai BPM torna quello;
+ * se non c'è, torna l'ultimo ordine a mano.
  */
 function handOrder(c, again) {
   const gsel = (state.genreSel || {})['crate:' + c.crate_id];
+  const ids = (seq) => crateOrdered({ ...c, ordinamento: 'mano' }, seq).map((t) => t.track_id);
+  const kept = c.ordine_salvato ? ids(c.ordine_salvato).join() : '';
   return {
     on: byHand(c),
+    kept: !!kept,
+    same: () => !!kept && byHand(c) && ids().join() === kept,
     filtered: () => !!(gsel && gsel.size),
     set: (manual) => {
       if (manual === byHand(c)) return;
       if (!manual) saveOrder(c.crate_id, { ordinamento: '' });
-      else {
-        // l'ultimo ordine a mano, oppure la prima volta quello per BPM
-        saveOrder(c.crate_id, { ordinamento: 'mano', ordine: crateOrdered({ ...c, ordinamento: 'mano' }).map((t) => t.track_id) });
-      }
+      // l'ordine salvato, altrimenti l'ultimo a mano, oppure la prima volta quello per BPM
+      else saveOrder(c.crate_id, { ordinamento: 'mano', ordine: ids(c.ordine_salvato || undefined) });
       again();
     },
+    keep: () => { saveOrder(c.crate_id, { ordinamento: 'mano', ordine: ids(), ordine_salvato: ids() }); again(); toast('Ordine salvato'); },
+    restore: () => { saveOrder(c.crate_id, { ordinamento: 'mano', ordine: ids(c.ordine_salvato) }); again(); },
     move: (ids) => { saveOrder(c.crate_id, { ordinamento: 'mano', ordine: ids }); again(); },
   };
 }
 
 /** Menu del bottone di ordinamento di una crate. */
 function sortMenu(hand) {
-  const opt = (id, icon, label, on) => `<button class="menu-b" data-m="${id}" aria-current="${on}">${ic(icon)}<span class="grow">${label}</span>${on ? ic('check') : ''}</button>`;
+  const opt = (id, icon, label, on, sub) => `<button class="menu-b" data-m="${id}" aria-current="${on}">${ic(icon)}<span class="grow">${label}${sub ? `<br><span class="hint">${sub}</span>` : ''}</span>${on ? ic('check') : ''}</button>`;
+  const same = hand.same();
   const m = modal(`
     <div class="menu-h"><b>Ordina la crate</b></div>
     ${opt('bpm', 'up', 'BPM crescente', !hand.on)}
-    ${opt('mano', 'grip', 'Manuale', hand.on)}
+    ${opt('mano', 'grip', 'Manuale', hand.on, !hand.on && hand.kept ? 'torna l\'ordine salvato' : '')}
+    ${hand.on ? opt('keep', 'save', same ? 'Ordine salvato' : 'Salva quest\'ordine', false, same ? 'è quello che vedi' : hand.kept ? 'sostituisce quello salvato' : 'lo ritrovi tornando a Manuale') : ''}
+    ${hand.on && hand.kept && !same ? opt('restore', 'undo', 'Torna all\'ordine salvato') : ''}
     <button class="menu-b cancel" data-m="cancel">Annulla</button>`, 'menu');
+  if (same) $('[data-m=keep]', m.el).disabled = true;
   m.el.addEventListener('click', (e) => {
     const b = e.target.closest('[data-m]');
     if (!b) return;
     m.close();
-    if (b.dataset.m !== 'cancel') hand.set(b.dataset.m === 'mano');
+    const k = b.dataset.m;
+    if (k === 'keep') hand.keep();
+    else if (k === 'restore') hand.restore();
+    else if (k !== 'cancel') hand.set(k === 'mano');
   });
 }
 
