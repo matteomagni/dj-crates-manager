@@ -376,3 +376,5 @@ body:has(.sel-bar) .player { display: none; }
 body.has-yt { padding-bottom: calc(340px + env(safe-area-inset-bottom)); }
 body.has-yt .fab { bottom: calc(352px + env(safe-area-inset-bottom)); }
 body.has-yt .toast, body.has-yt.has-fab .toast { bottom: calc(352px + env(safe-area-inset-bottom)); }
+.menu-b:disabled { cursor: default; opacity: .65; }
+.menu-b .hint { font-size: 13px; font-weight: 400; color: var(--muted); }

@@ -599,7 +599,7 @@ const server = http.createServer((req, res) => {
     await page.waitForSelector('.modal.menu');
     await page.locator('.modal.menu .menu-b', { hasText: label }).click();
   };
-  check(await page.locator('#list .tune button').count() === 0, 'nessun bottone nelle righe dei pezzi');
+  check(await page.locator('#list .tune button:not(.grip)').count() === 0, 'nessun bottone nelle righe dei pezzi (a parte la maniglia)');
 
   console.log('Ascolto delle anteprime (pressione lunga → Ascolta)');
   {
@@ -672,7 +672,7 @@ const server = http.createServer((req, res) => {
     check(src.endsWith(`/${encodeURIComponent(t2)}.wav`), `Deezer: la versione uguale al disco, non il dub né un altro pezzo: ${src}`);
     await page.waitForFunction(() => document.querySelector('#player .pl-t span').textContent.includes('Fine della lista'), null, { timeout: 8000 });
     check(true, 'dopo l\'ultimo pezzo si ferma');
-    check(await page.locator('#list .tune button').count() === 0, 'con il lettore aperto le righe restano senza bottoni');
+    check(await page.locator('#list .tune button:not(.grip)').count() === 0, 'con il lettore aperto le righe restano senza bottoni');
     await shot('40-lettore');
     await page.click('#player [data-p=prev]');
     await page.waitForFunction((t) => document.querySelector('#player .pl-t b').textContent === t && document.querySelector('#player .pl-t span').textContent.includes('YouTube'), t1);
@@ -900,7 +900,7 @@ const server = http.createServer((req, res) => {
   {
     const titles = () => page.$$eval('#list .tune .title', (e) => e.map((x) => x.textContent));
     const bpmOrder = await titles();
-    check(await page.locator('#list .grip').count() === 0 && (await page.textContent('#list .sort')) === 'BPM' && await page.locator('#list .toolbar .btn').count() === 1, 'un solo bottone di ordinamento: BPM, niente maniglie');
+    check(await page.locator('#list .grip').count() === 3 && (await page.textContent('#list .sort')) === 'BPM' && await page.locator('#list .toolbar .btn').count() === 1, 'un solo bottone di ordinamento: BPM, con le maniglie già visibili');
     const sortBy = async (m) => { await page.click('#list .sort'); await page.click(`.modal.menu [data-m=${m}]`); };
     const saved = async (f) => { for (let i = 0; i < 60 && !f(); i++) await page.waitForTimeout(50); return f(); };
     await page.click('#list .sort');
@@ -908,7 +908,7 @@ const server = http.createServer((req, res) => {
     await shot('38-menu-ordinamento');
     await page.click('.modal.menu [data-m=mano]');
     await page.waitForSelector('#list .grip');
-    const crSh = () => { const d = SS.getSheetByName('Crates').data; const r = d.find((x) => x[1] === 'Sabato Disco'); return { mode: r[d[0].indexOf('ordinamento')], ord: r[d[0].indexOf('ordine')] }; };
+    const crSh = () => { const d = SS.getSheetByName('Crates').data; const r = d.find((x) => x[1] === 'Sabato Disco'); return { mode: r[d[0].indexOf('ordinamento')], ord: r[d[0].indexOf('ordine')], kept: r[d[0].indexOf('ordine_salvato')] || '' }; };
     check(await saved(() => crSh().mode === 'mano' && crSh().ord.split(',').length === 3) && JSON.stringify(await titles()) === JSON.stringify(bpmOrder), 'Manuale, la prima volta: si parte dall\'ordine per BPM, salvato nel foglio');
     check((await page.textContent('#list .sort')) === 'Manuale', 'il bottone dice Manuale');
     // trascino l'ultimo pezzo in cima dalla maniglia
@@ -939,8 +939,8 @@ const server = http.createServer((req, res) => {
     check(JSON.stringify(await titles()) === JSON.stringify(moved), 'l\'ordine a mano resta dopo aver riaperto l\'app');
     // si torna ai BPM e poi di nuovo a Manuale: l'app ricorda l'ultimo ordine a mano
     await sortBy('bpm');
-    check(await page.locator('#list .grip').count() === 0 && JSON.stringify(await titles()) === JSON.stringify(bpmOrder)
-      && await saved(() => crSh().mode === '') && crSh().ord === ids.join(','), 'BPM crescente: maniglie via, l\'ordine a mano resta salvato');
+    check(await page.locator('#list .grip').count() === 3 && JSON.stringify(await titles()) === JSON.stringify(bpmOrder)
+      && await saved(() => crSh().mode === '') && crSh().ord === ids.join(','), 'BPM crescente: le maniglie restano, l\'ordine a mano resta salvato');
     await sortBy('mano');
     check(JSON.stringify(await titles()) === JSON.stringify(moved), 'di nuovo Manuale: torna l\'ultimo ordine a mano');
     // rete lenta: sposto un pezzo e torno subito ai BPM prima che il server risponda; vince l'ultima scelta
@@ -959,6 +959,45 @@ const server = http.createServer((req, res) => {
     await page.waitForTimeout(500);
     check(crSh().mode === '', 'il salvataggio in ritardo non riporta la crate su Manuale');
     await page.unroute('**/exec', slow);
+
+    // ordine salvato: lo salvo, torno ai BPM, trascino (diventa Manuale con un ordine nuovo), poi BPM e di nuovo Manuale
+    const drag = async (a, b) => {
+      const g = await page.locator('#list .tune').nth(a).locator('.grip').boundingBox();
+      const t = await page.locator('#list .tune').nth(b).boundingBox();
+      await page.mouse.move(g.x + 8, g.y + g.height / 2);
+      await page.mouse.down();
+      await page.mouse.move(g.x + 8, b > a ? t.y + t.height - 4 : t.y + 4, { steps: 15 });
+      await page.mouse.up();
+      await page.waitForTimeout(500);
+    };
+    await sortBy('mano');
+    const keep = await titles();
+    const keepIds = await page.$$eval('#list .tune', (e) => e.map((x) => x.dataset.id));
+    await page.click('#list .sort');
+    check((await page.$$eval('.modal.menu .menu-b .grow', (e) => e.map((x) => x.firstChild.textContent))).join() === "BPM crescente,Manuale,Salva quest'ordine", 'in Manuale il menu offre Salva quest\'ordine');
+    await shot('39-salva-ordine');
+    await page.click('.modal.menu [data-m=keep]');
+    check(await saved(() => crSh().kept === keepIds.join(',')), 'ordine salvato nel foglio (colonna ordine_salvato)');
+    await page.click('#list .sort');
+    check(await page.locator('.modal.menu [data-m=keep]:disabled').count() === 1 && (await page.textContent('.modal.menu [data-m=keep]')).includes('Ordine salvato'), 'subito dopo: "Ordine salvato", niente da salvare');
+    await page.click('.modal.menu [data-m=cancel]');
+    await sortBy('bpm');
+    check(JSON.stringify(await titles()) === JSON.stringify(bpmOrder), 'BPM crescente');
+    await drag(0, 2);
+    const fromBpm = [bpmOrder[1], bpmOrder[2], bpmOrder[0]];
+    check(JSON.stringify(await titles()) === JSON.stringify(fromBpm) && (await page.textContent('#list .sort')) === 'Manuale'
+      && await saved(() => crSh().mode === 'mano' && crSh().ord !== keepIds.join(',')) && crSh().kept === keepIds.join(','), `trascinando in BPM si passa a Manuale partendo dai BPM: ${(await titles()).join(' | ')}`);
+    await page.click('#list .sort');
+    check(await page.locator('.modal.menu [data-m=restore]').count() === 1, 'il menu offre Torna all\'ordine salvato');
+    await page.click('.modal.menu [data-m=cancel]');
+    await sortBy('bpm');
+    await page.click('#list .sort');
+    check((await page.textContent('.modal.menu [data-m=mano]')).includes('ordine salvato'), 'in BPM, Manuale dice che torna l\'ordine salvato');
+    await page.click('.modal.menu [data-m=mano]');
+    check(JSON.stringify(await titles()) === JSON.stringify(keep) && await saved(() => crSh().ord === keepIds.join(',')), 'di nuovo Manuale: torna l\'ordine salvato');
+    await drag(0, 2);
+    await sortBy('restore');
+    check(JSON.stringify(await titles()) === JSON.stringify(keep), 'Torna all\'ordine salvato rimette quello salvato');
   }
 
   console.log('Modifica della crate dinamica dalla testata');

@@ -32,9 +32,10 @@ var SHEETS = {
     name: 'Crates',
     // ordinamento: 'mano' se i pezzi seguono l'ordine scelto a mano, vuoto = per BPM
     // ordine: track_id separati da virgola, nell'ordine scelto a mano (resta salvato anche tornando ai BPM)
+    // ordine_salvato: l'ordine a mano salvato con "Salva quest'ordine", che torna scegliendo Manuale
     // regola: generi/tag separati da virgola, con ! davanti a quelli esclusi (NOT), es. "soul, !funk"
     // operatore: 'and' = servono tutti i generi, vuoto = ne basta uno (OR); gli esclusi valgono sempre
-    headers: ['crate_id', 'nome', 'tipo', 'regola', 'tab', 'youtube_playlist', 'youtube_videos', 'ordinamento', 'ordine', 'operatore'],
+    headers: ['crate_id', 'nome', 'tipo', 'regola', 'tab', 'youtube_playlist', 'youtube_videos', 'ordinamento', 'ordine', 'operatore', 'ordine_salvato'],
   },
   manual: {
     name: 'Crate manuali',
@@ -315,6 +316,7 @@ function setCrateOrder_(req) {
   if (!find_('crates', 'crate_id', req.crate_id)) throw new Error('Crate non trovata');
   var obj = { ordinamento: req.ordinamento === 'mano' ? 'mano' : '' };
   if (req.ordine) obj.ordine = (req.ordine || []).map(String).filter(String).join(',');
+  if (req.ordine_salvato) obj.ordine_salvato = (req.ordine_salvato || []).map(String).filter(String).join(',');
   setCells_('crates', req.crate_id, obj);
   return all_();
 }
